@@ -266,6 +266,11 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
         .polling-state.on { color: var(--success-color); }
 
         .polling-row form { margin: 0 0 0 auto; }
+
+        .interval-form { margin-top: 18px; }
+        .interval-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+        .interval-row input { width: 110px; margin: 0; }
+        .interval-row .btn { margin: 0; }
     </style>
 </head>
 <body>
@@ -325,6 +330,28 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
             Pause when no event is running to stop all requests to TennisTicker (scoreboard feed
             and match stats). Everything keeps serving the last data received; resume fetches
             straight away. The setting is saved, so it survives restarts.
+        </p>
+
+        <form method="post" action="/admin/scrape-interval" class="interval-form">
+            <label for="interval">Polling interval (seconds)</label>
+            <div class="interval-row">
+                <input id="interval" name="interval" type="number" inputmode="numeric"
+                       min="{{ interval_min }}" max="{{ interval_max }}" step="1"
+                       value="{{ interval_override or scrape_interval }}" required>
+                <button class="btn" type="submit">Save interval</button>
+                {% if interval_override %}
+                <button class="btn secondary" type="submit" name="follow_feed" value="1" formnovalidate>Follow feed</button>
+                {% endif %}
+            </div>
+        </form>
+        <p class="hint">
+            {% if interval_override %}
+            Fixed at <strong>{{ interval_override }}s</strong> by this page.
+            {% else %}
+            Following the feed's suggestion (currently <strong>{{ scrape_interval }}s</strong>).
+            {% endif %}
+            {% if feed_interval %}TennisTicker suggests {{ feed_interval }}s.{% endif %}
+            Lower is quicker on air but sends more requests to TennisTicker. Applies immediately and is saved.
         </p>
     </div>
 

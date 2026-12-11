@@ -41,7 +41,12 @@ import manual_scoring
 XML_BASE_URL = "https://scores.tennisticker.de/scoreboard/livescores.aspx?"
 DB_NAME = os.getenv("SQLITE_DB_PATH", "casparcg_match_cache.db")
 
-SCRAPE_INTERVAL = int(os.getenv("SCRAPE_INTERVAL", "5"))
+SCRAPE_INTERVAL_DEFAULT = int(os.getenv("SCRAPE_INTERVAL", "5"))   # until the feed suggests one
+SCRAPE_INTERVAL = SCRAPE_INTERVAL_DEFAULT   # seconds between feed fetches (in effect now)
+# Interval set on /admin (saved in the DB); None = follow the feed's own <refresh> suggestion.
+SCRAPE_INTERVAL_OVERRIDE = None
+SCRAPE_INTERVAL_MIN, SCRAPE_INTERVAL_MAX = 1, 3600
+FEED_SUGGESTED_INTERVAL = None   # last <refresh> value the feed sent, shown on /admin
 CURRENT_TOURNAMENT_ID = os.getenv("TOURNAMENT_ID", '13')
 # A feed can carry matches from several tournaments; each match has its own <tournid>.
 # When non-empty, only matches with these tournids are shown anywhere (set on /config).
@@ -971,23 +976,16 @@ class XMLCacheManager:
             return None
 
     def get_refresh_interval_from_xml(self, root):
-        global SCRAPE_INTERVAL
-
+        """The feed's suggested interval in seconds (<config><refresh>), or None if absent/invalid."""
         try:
             refresh_elem = root.find('config/refresh')
             if refresh_elem is None or not refresh_elem.text:
-                return SCRAPE_INTERVAL
-
+                return None
             new_interval = int(refresh_elem.text.strip())
-
-            if new_interval > 0:
-                return new_interval
-            else:
-                return SCRAPE_INTERVAL
-
+            return new_interval if new_interval > 0 else None
         except Exception as e:
             print(f"Error parsing refresh interval: {e}. Using default interval.")
-            return SCRAPE_INTERVAL
+            return None
 
     def parse_player_name(self, full_name):
         """
@@ -1042,10 +1040,15 @@ class XMLCacheManager:
             return
 
         # --- UPDATE REFRESH INTERVAL (Thread-safe) ---
+        # The feed suggests an interval (<config><refresh>); an interval set on /admin wins.
+        global FEED_SUGGESTED_INTERVAL
         with state_lock:
-            new_scrape_interval = self.get_refresh_interval_from_xml(root)
+            feed_interval = self.get_refresh_interval_from_xml(root)
+            FEED_SUGGESTED_INTERVAL = feed_interval
+            new_scrape_interval = SCRAPE_INTERVAL_OVERRIDE or feed_interval or SCRAPE_INTERVAL
             if new_scrape_interval != SCRAPE_INTERVAL:
-                print(f"Scrape interval updated from {SCRAPE_INTERVAL}s to {new_scrape_interval}s.")
+                source = "admin setting" if SCRAPE_INTERVAL_OVERRIDE else "feed"
+                print(f"Scrape interval updated from {SCRAPE_INTERVAL}s to {new_scrape_interval}s ({source}).")
                 SCRAPE_INTERVAL = new_scrape_interval
         # -----------------------------------------------
 
@@ -1412,9 +1415,14 @@ class XMLCacheManager:
 def load_persisted_settings(mgr):
     """Apply admin settings saved in the DB (they override env defaults)."""
     global CURRENT_TOURNAMENT_ID, TT_USERID, TT_CONTRACT, MATCH_TOURNID_FILTER, RESULT_HOLD_MINUTES
-    global FEED_POLLING_ENABLED, FEED_POLLING_CHANGED_AT
+    global FEED_POLLING_ENABLED, FEED_POLLING_CHANGED_AT, SCRAPE_INTERVAL_OVERRIDE, SCRAPE_INTERVAL
 
     with state_lock:
+        saved_interval = mgr.get_setting("scrape_interval_override")
+        if saved_interval and str(saved_interval).isdigit() and \
+                SCRAPE_INTERVAL_MIN <= int(saved_interval) <= SCRAPE_INTERVAL_MAX:
+            SCRAPE_INTERVAL_OVERRIDE = int(saved_interval)
+            SCRAPE_INTERVAL = SCRAPE_INTERVAL_OVERRIDE
         saved_polling = mgr.get_setting("feed_polling_enabled")
         if saved_polling is not None:
             FEED_POLLING_ENABLED = saved_polling != "0"
@@ -1440,7 +1448,8 @@ def load_persisted_settings(mgr):
     load_lta_schedule(mgr)
     print(f"Settings loaded: tournament={CURRENT_TOURNAMENT_ID}, userid={TT_USERID}, contract={TT_CONTRACT}, "
           f"match filter={MATCH_TOURNID_FILTER or 'all'}, "
-          f"TennisTicker polling={'on' if FEED_POLLING_ENABLED else 'PAUSED'}")
+          f"TennisTicker polling={'on' if FEED_POLLING_ENABLED else 'PAUSED'}, "
+          f"interval={str(SCRAPE_INTERVAL_OVERRIDE) + 's (admin)' if SCRAPE_INTERVAL_OVERRIDE else 'from feed'}")
 
 
 def continuous_scraper_loop():
@@ -2592,9 +2601,12 @@ def admin_page():
                 else:
                     message = "No changes made."
 
-    flash = session.pop('admin_flash', None)   # set by the polling switch (post/redirect/get)
+    flash = session.pop('admin_flash', None)   # set by the polling controls (post/redirect/get)
+    flash_error = session.pop('admin_flash_error', None)
     if flash and not message and not error:
         message = flash
+    if flash_error and not error:
+        error = flash_error
 
     with state_lock:
         current_userid = TT_USERID
@@ -2603,6 +2615,8 @@ def admin_page():
         interval = SCRAPE_INTERVAL
         polling = FEED_POLLING_ENABLED
         polling_changed_at = FEED_POLLING_CHANGED_AT
+        interval_override = SCRAPE_INTERVAL_OVERRIDE
+        feed_interval = FEED_SUGGESTED_INTERVAL
 
     response = make_response(render_template(
         'admin.html',
@@ -2611,6 +2625,10 @@ def admin_page():
         tournament_id=tour_id,
         scrape_interval=interval,
         feed_polling=polling,
+        interval_override=interval_override,
+        feed_interval=feed_interval,
+        interval_min=SCRAPE_INTERVAL_MIN,
+        interval_max=SCRAPE_INTERVAL_MAX,
         feed_polling_changed=(datetime.fromtimestamp(polling_changed_at).strftime('%Y-%m-%d %H:%M')
                               if polling_changed_at else None),
         message=message,
@@ -2654,6 +2672,39 @@ def admin_feed_polling():
     else:
         session['admin_flash'] = ("TennisTicker polling paused. Scores, vMix and overlays keep serving "
                                   "the last data received until you resume.")
+    return redirect(url_for("admin_page"))
+
+
+def set_scrape_interval(seconds):
+    """Fix the feed polling interval (seconds), or None to follow the feed's suggestion. Saved."""
+    global SCRAPE_INTERVAL_OVERRIDE, SCRAPE_INTERVAL
+    with state_lock:
+        SCRAPE_INTERVAL_OVERRIDE = seconds
+        SCRAPE_INTERVAL = seconds or FEED_SUGGESTED_INTERVAL or SCRAPE_INTERVAL_DEFAULT
+        effective = SCRAPE_INTERVAL
+    print(f"\n*** SCRAPE INTERVAL {'SET TO ' + str(seconds) + 's' if seconds else 'FOLLOWS FEED'} (admin); "
+          f"now {effective}s ***\n")
+    if manager:
+        manager.save_setting("scrape_interval_override", str(seconds) if seconds else "")
+    scraper_wake.set()   # apply now rather than after the current (possibly long) sleep
+    return effective
+
+
+@app.route('/admin/scrape-interval', methods=['POST'])
+@admin_required
+def admin_scrape_interval():
+    """Admin: set the TennisTicker polling interval, or clear it to follow the feed."""
+    if request.form.get('follow_feed') == '1':
+        effective = set_scrape_interval(None)
+        session['admin_flash'] = f"Polling interval now follows the feed ({effective}s at the moment)."
+        return redirect(url_for("admin_page"))
+    raw = (request.form.get('interval') or '').strip()
+    if not raw.isdigit() or not SCRAPE_INTERVAL_MIN <= int(raw) <= SCRAPE_INTERVAL_MAX:
+        session['admin_flash_error'] = (f"Polling interval must be a whole number of seconds from "
+                                        f"{SCRAPE_INTERVAL_MIN} to {SCRAPE_INTERVAL_MAX}.")
+        return redirect(url_for("admin_page"))
+    effective = set_scrape_interval(int(raw))
+    session['admin_flash'] = f"Polling interval set to {effective}s (overrides the feed's suggestion)."
     return redirect(url_for("admin_page"))
 
 
