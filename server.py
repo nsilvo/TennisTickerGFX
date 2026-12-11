@@ -2253,6 +2253,21 @@ def get_bug_logo_url():
     return url_for("static", filename=f"uploads/caspar_bug/{logo_filename}")
 
 
+def vmix_logo_url():
+    """
+    Absolute URL of the logo saved on /config, for vMix (title image fields bound to a
+    Data Source column load the image from this URL), or "" when none is set. The ?v=
+    version changes on every upload, so vMix fetches the new image when it is replaced.
+    Uses the address vMix itself called, so it works on both the public site and the LAN.
+    """
+    path = get_bug_logo_url()
+    if not path:
+        return ""
+    # Behind nginx the app sees plain HTTP; nginx passes the original scheme on
+    scheme = (request.headers.get("X-Forwarded-Proto") or request.scheme).split(",")[0].strip()
+    return f"{scheme}://{request.host}{path}"
+
+
 def save_bug_logo_upload(uploaded_file):
     """
     Persist an uploaded logo for the Caspar bug overlay. Stored in the database
@@ -5762,6 +5777,8 @@ def vmix_datasource():
     all_matches = manager.get_latest_data()
     selected = select_match_per_court(all_matches)
     bios = manager.get_all_player_bios()
+    # Logo saved on /config, on every row so any court's title can show it in an image tile
+    logo = vmix_logo_url()
 
     rows = []
     for court in sorted(selected.keys(), key=court_sort_key):
@@ -5770,7 +5787,7 @@ def vmix_datasource():
             tokens = [t.lower() for t in re.split(r'\W+', court) if t]
             if court_filter not in tokens and court_filter != court.lower():
                 continue
-        rows.append(vmix_flat_row(selected[court], bios=bios))
+        rows.append({**vmix_flat_row(selected[court], bios=bios), "tournament_logo": logo})
 
     return jsonify(rows)
 
@@ -5811,7 +5828,7 @@ def vmix_datasource_wide():
             tournament = str(m["tname"])
             break
 
-    row = {"tournament": tournament}
+    row = {"tournament": tournament, "tournament_logo": vmix_logo_url()}
     blank = vmix_blank_row(sets_to_include=VMIX_SETS_WIDE)
     bios = manager.get_all_player_bios()
 

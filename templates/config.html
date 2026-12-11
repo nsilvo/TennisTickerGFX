@@ -506,6 +506,11 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
         </p>
 
         <h2 class="subheading">Bug Logo</h2>
+        <p class="hint">
+            Shown on the Caspar bug, and sent to vMix as the <code>tournament_logo</code> column of
+            <code>/api/v1/vmix</code> and <code>/api/v1/vmix/wide</code>: bind an image field in your vMix title to that
+            column to show it in a tile. Uploading a new logo updates vMix on its next data refresh.
+        </p>
         <form method="post" action="/config" enctype="multipart/form-data">
             <input type="hidden" name="form_name" value="bug_logo">
             <label for="bug_logo">Upload Logo Image</label>

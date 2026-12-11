@@ -29,13 +29,21 @@ row selection, or for tickers that cycle rows.
 | `p1_sets_won`, `p2_sets_won` | `1` | handles 7-6 TB and 10-point match TB |
 | `sets_summary` | `6-4 3-2` | one-field score string |
 | `current_set`, `matchid`, `matchname`, `tournament`, `schedtime`, `winner_name` | | |
+| `tournament_logo` | `https://scores.nkpa.co.uk/media/bug_logo?v=…` | logo uploaded on Config; empty if none |
+
+**Tournament logo in a title:** add an image field (or image tile) to the title,
+then in the Data Source mapping bind that image field to the `tournament_logo`
+column. vMix loads the image from the URL. Uploading a new logo on the Config
+page changes the URL (`?v=`), so vMix picks the new image up on its next data
+refresh without any change in vMix.
 
 Filter to one court: `/api/v1/vmix?court=2` (exact token — `2` will not match `Court 12`).
 
 ### `/api/v1/vmix/wide` — one row, all courts (multi-court board)
 
 Every column above, prefixed per court slot: `court1_p1_name`,
-`court1_p1_serve`, `court2_p1_set1`, … plus a shared `tournament` column.
+`court1_p1_serve`, `court2_p1_set1`, … plus shared `tournament` and
+`tournament_logo` columns.
 Slots show 3 sets (padel / best-of-3). Unused slots are blank strings, so field
 mappings never break when a court goes quiet.
 
