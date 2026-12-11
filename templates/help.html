@@ -331,32 +331,37 @@ Bug:        /caspar/bug/?court=5
 
         <p><strong>How to install and run in vMix</strong></p>
         <ol>
-            <li>Open <strong>vMix</strong> and go to <strong>Settings</strong> → <strong>Scripting</strong>.</li>
-            <li>Create a new script and paste the contents of <code>vmix/scripting</code>.</li>
-            <li>Set <code>SCOREBOARD</code> to your title input name if different from default.</li>
-            <li>Set <code>VMIX_DATA_URL</code> to your vMix JSON feed, for example <code>https://scores.nkpa.co.uk/api/v1/vmix</code> or your local endpoint.</li>
-            <li>Save and click <strong>Start</strong> for the script.</li>
-            <li>Update <code>MATCHID.Text</code> on the scoreboard input to the match you want to track.</li>
+            <li>Click <strong>Copy vMix Script</strong> below (the same script is in <code>vmix/scripting</code> in the repo).</li>
+            <li>In <strong>vMix</strong> go to <strong>Settings</strong> → <strong>Scripting</strong> → <strong>Add</strong>, give it a name and paste the whole script.</li>
+            <li>Edit the settings block at the top if needed:
+                <code>SCOREBOARD</code> (title input name, short title or number),
+                <code>MATCHID_FIELD</code>, <code>SERVE_1_IMAGE</code> / <code>SERVE_2_IMAGE</code>,
+                <code>VMIX_DATA_URL</code> (e.g. <code>https://scores.nkpa.co.uk/api/v1/vmix</code>) and,
+                optionally, <code>COURT</code> to fetch just one court's row (smaller and faster).</li>
+            <li>Click <strong>OK</strong>, then select the script and click <strong>Start</strong>. Click <strong>Stop</strong> to end it.</li>
+            <li>Put the match you want to track in <code>MATCHID.Text</code> on the scoreboard title.</li>
         </ol>
+        <p>The script is written for the vMix script engine: it runs as a single routine, so it has no
+            <code>Function</code>/<code>Sub</code>/<code>Imports</code> lines and uses full .NET names.
+            Don't add those if you edit it, or vMix will refuse to start it.</p>
 
         <p><strong>What the script is doing</strong></p>
         <ul>
-            <li>Runs an infinite loop and polls every <code>500ms</code>.</li>
-            <li>Reads <code>MATCHID.Text</code> from the <code>SCOREBOARD</code> title input.</li>
-            <li>Calls <code>/api/v1/vmix</code> to get the vMix JSON feed.</li>
-            <li>Finds the row whose <code>matchid</code> matches the scoreboard input.</li>
-            <li>Reads <code>p1_serve</code> / <code>p2_serve</code> from that row.</li>
-            <li>If value is <code>1</code>: shows <code>SERVE_1.source</code>, hides <code>SERVE_2.source</code>.</li>
-            <li>If value is <code>2</code>: hides <code>SERVE_1.source</code>, shows <code>SERVE_2.source</code>.</li>
-            <li>For missing/invalid value: hides both serve indicators.</li>
-            <li>Only performs visibility updates when the serve value changes, to reduce unnecessary commands.</li>
+            <li>Every <code>POLL_MS</code> (500&nbsp;ms) it reads <code>MATCHID.Text</code> from the scoreboard title via vMix's own state (<code>API.XML()</code>).</li>
+            <li>Fetches the feed with a <code>TIMEOUT_MS</code> (2&nbsp;s) limit, so a slow network never stalls it, and enables TLS 1.2 for HTTPS.</li>
+            <li>Finds the row whose <code>matchid</code> is that match and reads <code>p1_serve</code> / <code>p2_serve</code> (<code>"1"</code> for the serving player).</li>
+            <li>Player 1 serving: shows <code>SERVE_1</code>, hides <code>SERVE_2</code>. Player 2 serving: the reverse. Not live or match not on air: hides both.</li>
+            <li>Only sends commands to vMix when the serving player changes.</li>
+            <li>Short feed outages leave the indicator as it is; after about 10&nbsp;s of errors it hides both rather than show a stale server.</li>
+            <li>The console logs each status once (when it changes), not on every poll.</li>
         </ul>
 
-        <p><strong>Troubleshooting</strong></p>
+        <p><strong>Troubleshooting</strong> (messages appear in the script's console in vMix)</p>
         <ul>
-            <li>If console shows <code>Scoreboard input not found</code>, check the input name matches <code>SCOREBOARD</code>.</li>
-            <li>If console shows <code>Match ID not found</code>, ensure <code>MATCHID.Text</code> exists and is populated.</li>
-            <li>If indicators never change, verify API reachability by opening <code>/api/v1/vmix</code> in a browser and checking the row for <code>matchid</code> plus <code>p1_serve</code> / <code>p2_serve</code>.</li>
+            <li><code>Scoreboard input 'SCOREBOARD' not found</code>: set <code>SCOREBOARD</code> to the title's name, short title or input number.</li>
+            <li><code>No match ID in SCOREBOARD / MATCHID.Text</code>: the field is missing or empty on that title.</li>
+            <li><code>Match … is not the current match on any court in the feed</code>: the feed shows one match per court (live first); this match isn't the one on air.</li>
+            <li><code>Feed/vMix error: …</code>: open <code>VMIX_DATA_URL</code> in a browser on the vMix machine to check it is reachable.</li>
         </ul>
 
         <p><strong>Quick copy: vMix script</strong></p>
@@ -368,202 +373,143 @@ Bug:        /caspar/bug/?court=5
             readonly
             style="width:100%; margin-top:10px; min-height:360px; padding:10px; border-radius:6px; border:1px solid rgba(255,255,255,0.12); background:rgba(0,0,0,0.4); color:var(--text-light); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:0.85rem;"
         >' ============================================================
-' Serve Indicator Automation Script for vMix
+' TennisTicker Serve Indicator Script for vMix
 ' ============================================================
 ' Copyright (c) 2025 Nathan Silveston. All rights reserved.
 '
-' Description: Automated serve indicator control that reads
-'              serve flags from the vMix JSON data source
-'              hosted at https://scores.nkpa.co.uk/api/v1/vmix
-'              and displays the appropriate serve bug.
-'              MatchID is read from a text field in the
-'              specified SCOREBOARD title input.
+' Shows SERVE_1 / SERVE_2 on a vMix title according to who is
+' serving in the TennisTicker vMix feed (/api/v1/vmix).
+' The match is chosen by the MATCHID.Text field on that title.
 '
-' Author: Nathan Silveston (nathan@nkpa.co.uk)
-' Created: December 2025
-' Version: 1.0
+' Install: vMix &gt; Settings &gt; Scripting &gt; Add, paste this whole
+'          script, edit the settings below, OK, then Start.
 '
-' Usage: Add this script to vMix and set SCOREBOARD and
-'        VMIX_DATA_URL variables to match your setup.
+' Written for the vMix script engine (VB.NET): the script runs
+' as one routine, so it contains no Function/Sub/Imports
+' statements and uses fully qualified .NET names.
+' Version: 2.0 (December 2026)
 ' ============================================================
 
-Dim SCOREBOARD As String = "SCOREBOARD"
+' ---------------- Settings ----------------
+Dim SCOREBOARD As String = "SCOREBOARD"         ' title input name, short title or number
+Dim MATCHID_FIELD As String = "MATCHID.Text"    ' text field holding the match ID
+Dim SERVE_1_IMAGE As String = "SERVE_1.source"  ' image shown when player 1 serves
+Dim SERVE_2_IMAGE As String = "SERVE_2.source"  ' image shown when player 2 serves
 Dim VMIX_DATA_URL As String = "https://scores.nkpa.co.uk/api/v1/vmix"
-Dim lastServeValue As String = ""
-Dim currentServeStatus As String = "unknown"
+Dim COURT As String = ""                        ' optional, e.g. "LTA-IC-8": fetch one court only (faster)
+Dim POLL_MS As Integer = 500                    ' how often to check
+Dim TIMEOUT_MS As Integer = 2000                ' give up on a slow request after this long
+' -------------------------------------------
 
-Function ExtractJsonStringValueFromPosition(jsonContent As String, fieldIndex As Integer) As String
-    If fieldIndex < 0 Then
-        Return ""
-    End If
-
-    Dim colonIndex As Integer = jsonContent.IndexOf(":", fieldIndex)
-    If colonIndex = -1 Then
-        Return ""
-    End If
-
-    Dim remainder As String = jsonContent.Substring(colonIndex + 1).TrimStart()
-    If remainder.StartsWith(""") Then
-        remainder = remainder.Substring(1)
-        Dim endIndex As Integer = remainder.IndexOf(""")
-        If endIndex > -1 Then
-            Return remainder.Substring(0, endIndex)
-        End If
-        Return remainder
-    End If
-
-    Dim valueEnd As Integer = remainder.IndexOfAny(New Char() {","c, "}"c})
-    If valueEnd = -1 Then
-        valueEnd = remainder.Length
-    End If
-
-    Return remainder.Substring(0, valueEnd).Trim()
-End Function
-
-Function ExtractJsonStringValue(jsonContent As String, fieldName As String) As String
-    Dim fieldIndex As Integer = jsonContent.IndexOf("""" & fieldName & """")
-    If fieldIndex = -1 Then
-        Return ""
-    End If
-
-    Return ExtractJsonStringValueFromPosition(jsonContent, fieldIndex)
-End Function
-
-Function FindMatchObject(jsonContent As String, matchId As String) As String
-    Dim searchIndex As Integer = 0
-
-    While True
-        Dim fieldIndex As Integer = jsonContent.IndexOf("""matchid""", searchIndex)
-        If fieldIndex = -1 Then
-            Exit While
-        End If
-
-        Dim candidateMatchId As String = ExtractJsonStringValueFromPosition(jsonContent, fieldIndex)
-        If candidateMatchId = matchId Then
-            Dim objectStart As Integer = jsonContent.LastIndexOf("{", fieldIndex)
-            Dim objectEnd As Integer = jsonContent.IndexOf("}", fieldIndex)
-            If objectStart > -1 AndAlso objectEnd > objectStart Then
-                Return jsonContent.Substring(objectStart, objectEnd - objectStart + 1)
-            End If
-            Exit While
-        End If
-
-        searchIndex = fieldIndex + 1
-    End While
-
-    Return ""
-End Function
-
-Console.WriteLine("========== SCRIPT INITIALIZED ==========")
-Console.WriteLine("[INIT] Serve indicator script starting...")
-
-' Check initial state of serve sources
+' Older Windows/.NET defaults can lack TLS 1.2, which HTTPS feeds need
 Try
-    Dim scoreboardInput = Input.Find(SCOREBOARD)
-    If scoreboardInput IsNot Nothing Then
-        Console.WriteLine("[INIT] SCOREBOARD input found")
-        Console.WriteLine("[INIT] Checking initial visibility states...")
-        Console.WriteLine("[INIT] SERVE_1.source - Initial state: checking...")
-        Console.WriteLine("[INIT] SERVE_2.source - Initial state: checking...")
-    Else
-        Console.WriteLine("[INIT] WARNING: SCOREBOARD input not found at startup")
-    End If
+    System.Net.ServicePointManager.SecurityProtocol = System.Net.ServicePointManager.SecurityProtocol Or System.Net.SecurityProtocolType.Tls12
 Catch ex As Exception
-    Console.WriteLine("[INIT] Error during startup check: " & ex.Message)
+    Console.WriteLine("[INIT] Could not enable TLS 1.2: " &amp; ex.Message)
 End Try
 
-Console.WriteLine("[INIT] Script ready and monitoring for changes")
-Console.WriteLine("========================================")
+Dim url As String = VMIX_DATA_URL
+If COURT &lt;&gt; "" Then
+    url = url &amp; If(url.Contains("?"), "&amp;", "?") &amp; "court=" &amp; System.Uri.EscapeDataString(COURT)
+End If
 
-While True
-    System.Threading.Thread.Sleep(500)
+Dim inputXPath As String = "/vmix/inputs/input[@title=""" &amp; SCOREBOARD &amp; """ or @shortTitle=""" &amp; SCOREBOARD &amp; """ or @number=""" &amp; SCOREBOARD &amp; """]"
+Dim fieldXPath As String = "text[@name=""" &amp; MATCHID_FIELD &amp; """]"
+
+Dim appliedServe As String = "init"   ' what is on screen now ("init" forces the first update)
+Dim lastStatus As String = ""         ' last message logged, so the console is not flooded
+Dim failures As Integer = 0
+
+Console.WriteLine("[INIT] Serve script started. Feed: " &amp; url &amp; "  Title: " &amp; SCOREBOARD)
+
+Do While True
+    Dim status As String = ""
+    Dim serveValue As String = ""     ' "1", "2" or "" (nobody / unknown)
+    Dim haveAnswer As Boolean = False ' False = keep the current indicator (transient error)
+
     Try
-        ' Get the scoreboard input to read the match ID
-        Dim scoreboardInput = Input.Find(SCOREBOARD)
+        ' 1. Read the match ID from the scoreboard title (vMix XML state)
+        Dim doc As New System.Xml.XmlDocument()
+        doc.LoadXml(API.XML())
+        Dim inputNode As System.Xml.XmlNode = doc.SelectSingleNode(inputXPath)
 
-        If scoreboardInput Is Nothing Then
-            Console.WriteLine("Scoreboard input not found")
+        If inputNode Is Nothing Then
+            status = "Scoreboard input '" &amp; SCOREBOARD &amp; "' not found"
+            haveAnswer = True
         Else
-            ' Read the match ID from the text field
-            Dim matchId As String = scoreboardInput.Text("MATCHID.Text")
+            Dim fieldNode As System.Xml.XmlNode = inputNode.SelectSingleNode(fieldXPath)
+            Dim matchId As String = ""
+            If fieldNode IsNot Nothing Then matchId = fieldNode.InnerText.Trim()
 
-            If String.IsNullOrEmpty(matchId) Then
-                Console.WriteLine("Match ID not found in scoreboard")
+            If matchId = "" Then
+                status = "No match ID in " &amp; SCOREBOARD &amp; " / " &amp; MATCHID_FIELD
+                haveAnswer = True
             Else
-                ' Fetch the vMix JSON data source using WebRequest
-                Dim url As String = VMIX_DATA_URL
-                Dim client = System.Net.WebRequest.Create(url)
-                Dim response = client.GetResponse()
+                ' 2. Fetch the feed (short timeout so a slow request never stalls the script)
+                Dim req As System.Net.HttpWebRequest = CType(System.Net.WebRequest.Create(url), System.Net.HttpWebRequest)
+                req.Timeout = TIMEOUT_MS
+                req.ReadWriteTimeout = TIMEOUT_MS
+                req.UserAgent = "vMix-ServeScript/2.0"
+                Dim json As String = ""
+                Using resp As System.Net.WebResponse = req.GetResponse()
+                    Using reader As New System.IO.StreamReader(resp.GetResponseStream())
+                        json = reader.ReadToEnd()
+                    End Using
+                End Using
+                failures = 0
 
-                If response IsNot Nothing Then
-                    Dim sr As System.IO.StreamReader = New System.IO.StreamReader(CType(response.GetResponseStream(), System.IO.Stream))
-                    Dim jsonContent As String = sr.ReadToEnd()
-                    sr.Close()
+                ' 3. Find this match's row. Rows are flat objects, so one {...} without nested braces.
+                Dim rowPattern As String = "\{[^{}]*""matchid""\s*:\s*""" &amp; System.Text.RegularExpressions.Regex.Escape(matchId) &amp; """[^{}]*\}"
+                Dim rowMatch As System.Text.RegularExpressions.Match = System.Text.RegularExpressions.Regex.Match(json, rowPattern)
 
-                    Dim matchObject As String = FindMatchObject(jsonContent, matchId)
-                    Dim serveValue As String = ""
-
-                    If matchObject <> "" Then
-                        ' The vMix feed already exposes serve markers as text fields.
-                        If ExtractJsonStringValue(matchObject, "p1_serve") <> "" Then
-                            serveValue = "1"
-                        ElseIf ExtractJsonStringValue(matchObject, "p2_serve") <> "" Then
-                            serveValue = "2"
-                        End If
-                    Else
-                        Console.WriteLine("[WARN] Match ID not found in vMix JSON feed")
-                    End If
-
-                    ' Only log and update if serve value changed
-                    If serveValue <> lastServeValue Then
-                        Console.WriteLine("[CHANGE] Serve value changed from '" & lastServeValue & "' to '" & serveValue & "'")
-                        lastServeValue = serveValue
-
-                        If serveValue = "1" Then
-                            ' Player 1 (TOP) is serving
-                            Console.WriteLine("[ACTION] Player 1 serving detected")
-                            Console.WriteLine("[VISIBLE] Showing SERVE_1.source")
-                            API.Function("SetImageVisibleOn", Input:=SCOREBOARD, SelectedName:="SERVE_1.source")
-                            Console.WriteLine("[STATE] SERVE_1.source is now: VISIBLE")
-                            Console.WriteLine("[HIDDEN] Hiding SERVE_2.source")
-                            API.Function("SetImageVisibleOff", Input:=SCOREBOARD, SelectedName:="SERVE_2.source")
-                            Console.WriteLine("[STATE] SERVE_2.source is now: HIDDEN")
-                            currentServeStatus = "Player 1"
-                        ElseIf serveValue = "2" Then
-                            ' Player 2 (BOTTOM) is serving
-                            Console.WriteLine("[ACTION] Player 2 serving detected")
-                            Console.WriteLine("[HIDDEN] Hiding SERVE_1.source")
-                            API.Function("SetImageVisibleOff", Input:=SCOREBOARD, SelectedName:="SERVE_1.source")
-                            Console.WriteLine("[STATE] SERVE_1.source is now: HIDDEN")
-                            Console.WriteLine("[VISIBLE] Showing SERVE_2.source")
-                            API.Function("SetImageVisibleOn", Input:=SCOREBOARD, SelectedName:="SERVE_2.source")
-                            Console.WriteLine("[STATE] SERVE_2.source is now: VISIBLE")
-                            currentServeStatus = "Player 2"
-                        Else
-                            ' No serve data - hide both
-                            Console.WriteLine("[ACTION] No serve data or invalid value")
-                            Console.WriteLine("[HIDDEN] Hiding SERVE_1.source")
-                            API.Function("SetImageVisibleOff", Input:=SCOREBOARD, SelectedName:="SERVE_1.source")
-                            Console.WriteLine("[STATE] SERVE_1.source is now: HIDDEN")
-                            Console.WriteLine("[HIDDEN] Hiding SERVE_2.source")
-                            API.Function("SetImageVisibleOff", Input:=SCOREBOARD, SelectedName:="SERVE_2.source")
-                            Console.WriteLine("[STATE] SERVE_2.source is now: HIDDEN")
-                            currentServeStatus = "None"
-                        End If
-                        Console.WriteLine("[UPDATE] Current status now: " & currentServeStatus)
-                    End If
-
-                    response.Close()
+                If Not rowMatch.Success Then
+                    status = "Match " &amp; matchId &amp; " is not the current match on any court in the feed"
                 Else
-                    Console.WriteLine("Error fetching vMix JSON feed")
+                    ' 4. p1_serve / p2_serve are "1" for the serving player, "" otherwise
+                    If System.Text.RegularExpressions.Regex.IsMatch(rowMatch.Value, """p1_serve""\s*:\s*""1""") Then
+                        serveValue = "1"
+                    ElseIf System.Text.RegularExpressions.Regex.IsMatch(rowMatch.Value, """p2_serve""\s*:\s*""1""") Then
+                        serveValue = "2"
+                    End If
+                    status = "Match " &amp; matchId &amp; ": " &amp; If(serveValue = "", "no server (not live)", "player " &amp; serveValue &amp; " serving")
                 End If
+                haveAnswer = True
             End If
         End If
-
     Catch ex As Exception
-        Console.WriteLine("Error: " & ex.Message)
+        failures = failures + 1
+        status = "Feed/vMix error: " &amp; ex.Message
+        ' After ~10 s of errors, hide the indicators rather than show a stale server
+        If failures * POLL_MS &gt;= 10000 Then haveAnswer = True
     End Try
-End While</textarea>
+
+    ' 5. Change the title only when the serving player changes
+    If haveAnswer AndAlso serveValue &lt;&gt; appliedServe Then
+        Try
+            If serveValue = "1" Then
+                API.Function("SetImageVisibleOff", Input:=SCOREBOARD, SelectedName:=SERVE_2_IMAGE)
+                API.Function("SetImageVisibleOn", Input:=SCOREBOARD, SelectedName:=SERVE_1_IMAGE)
+            ElseIf serveValue = "2" Then
+                API.Function("SetImageVisibleOff", Input:=SCOREBOARD, SelectedName:=SERVE_1_IMAGE)
+                API.Function("SetImageVisibleOn", Input:=SCOREBOARD, SelectedName:=SERVE_2_IMAGE)
+            Else
+                API.Function("SetImageVisibleOff", Input:=SCOREBOARD, SelectedName:=SERVE_1_IMAGE)
+                API.Function("SetImageVisibleOff", Input:=SCOREBOARD, SelectedName:=SERVE_2_IMAGE)
+            End If
+            appliedServe = serveValue
+            Console.WriteLine("[SERVE] " &amp; If(serveValue = "", "Indicators hidden", "Player " &amp; serveValue &amp; " indicator shown"))
+        Catch ex As Exception
+            status = "Could not update " &amp; SCOREBOARD &amp; ": " &amp; ex.Message
+        End Try
+    End If
+
+    If status &lt;&gt; lastStatus Then
+        Console.WriteLine("[STATUS] " &amp; status)
+        lastStatus = status
+    End If
+
+    System.Threading.Thread.Sleep(POLL_MS)
+Loop</textarea>
     </div>
 
     <h2>🧾 Example Match JSON</h2>

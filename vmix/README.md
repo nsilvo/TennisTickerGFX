@@ -87,7 +87,14 @@ For a **single-court GT scoreboard**, point the data source at
 
 ## 4. Serve indicator script (`scripting`)
 
-The polling VB script now reads the serve fields directly from the vMix title
-input after vMix has populated its data source. Expose `p1_serve` and
-`p2_serve` on the scoreboard input, and the script will use those fields to
-toggle `SERVE_1.source` and `SERVE_2.source`.
+A vMix script (Settings → Scripting) that shows `SERVE_1.source` or
+`SERVE_2.source` on the scoreboard title for whoever is serving. It reads the
+match ID from the title's `MATCHID.Text` field, polls `/api/v1/vmix` (or one
+court with the `COURT` setting) every 500 ms with a 2 s timeout, and only sends
+commands to vMix when the server changes. The same script is on the web app's
+Help page with a copy button; keep the two identical.
+
+vMix runs a script as the body of one routine, so the script must not contain
+`Function`, `Sub` or `Imports` statements (vMix refuses to start it with
+"Statement cannot appear within a method body"). Use fully qualified .NET
+names instead.
