@@ -219,28 +219,35 @@ class XMLCacheManager:
         self.conn.commit()
 
         # --- Simple migration: ensure new columns exist on older DBs ---
-        existing_cols = []
-        try:
-            cursor.execute("PRAGMA table_info(matches)")
-            existing_cols = [row[1] for row in cursor.fetchall()]
-        except Exception:
-            # Postgres path: introspect via information_schema
-            try:
-                cursor.execute("""
-                    SELECT column_name FROM information_schema.columns
-                    WHERE table_name='matches'
-                """)
-                existing_cols = [row[0] for row in cursor.fetchall()]
-            except Exception:
-                existing_cols = []
+        # Introspect with the backend's own query. (Trying SQLite's PRAGMA first and
+        # falling back on error does not work on Postgres: the failed PRAGMA aborts the
+        # transaction, so the fallback query fails too and every ALTER below is refused.)
+        def existing_columns(table):
+            if self.param_style == 'sqlite':
+                cursor.execute(f"PRAGMA table_info({table})")
+                return {row[1] for row in cursor.fetchall()}
+            cursor.execute(
+                "SELECT column_name FROM information_schema.columns "
+                "WHERE table_schema = current_schema() AND table_name = %s",
+                (table,),
+            )
+            return {row[0] for row in cursor.fetchall()}
+
+        # matches_archive receives full copies of matches rows, so it needs the same columns.
+        migrated_tables = ("matches", "matches_archive")
+        existing_cols = {table: existing_columns(table) for table in migrated_tables}
 
         def ensure_column(name, col_type, default_clause=""):
-            if name not in existing_cols:
-                print(f"Altering table 'matches' to add missing column: {name}")
+            for table in migrated_tables:
+                if name in existing_cols[table]:
+                    continue
+                print(f"Altering table '{table}' to add missing column: {name}")
                 try:
-                    cursor.execute(f"ALTER TABLE matches ADD COLUMN {name} {col_type} {default_clause};")
+                    cursor.execute(f"ALTER TABLE {table} ADD COLUMN {name} {col_type} {default_clause};")
+                    self.conn.commit()
+                    existing_cols[table].add(name)
                 except Exception as e:
-                    print(f"Column {name} already exists or error: {e}. Rolling back and continuing...")
+                    print(f"Could not add column {name} to {table}: {e}. Rolling back and continuing...")
                     try:
                         self.conn.rollback()
                     except Exception:
