@@ -267,7 +267,9 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
 
         .polling-row form { margin: 0 0 0 auto; }
 
-        .interval-form { margin-top: 18px; }
+        .interval-meta { margin-top: 18px; }
+        .meta-sub { margin-top: 4px; font-size: 0.78rem; color: var(--muted-text); }
+        .interval-form { margin-top: 6px; }
         .interval-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
         .interval-row input { width: 110px; margin: 0; }
         .interval-row .btn { margin: 0; }
@@ -332,6 +334,30 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
             straight away. The setting is saved, so it survives restarts.
         </p>
 
+        <div class="meta-grid interval-meta">
+            <div class="meta-item">
+                <div class="meta-label">Interval in use</div>
+                <div class="meta-value">{{ scrape_interval }}s</div>
+                <div class="meta-sub">{{ 'set on this page' if interval_override else 'following TennisTicker' }}</div>
+            </div>
+            <div class="meta-item">
+                <div class="meta-label">TennisTicker requests</div>
+                <div class="meta-value">{{ (feed_interval ~ 's') if feed_interval else '—' }}</div>
+                <div class="meta-sub">
+                    {% if feed_interval_at %}last sent {{ feed_interval_at }}{% else %}not received yet{% endif %}
+                </div>
+            </div>
+            <div class="meta-item">
+                <div class="meta-label">Set here</div>
+                <div class="meta-value">{{ (interval_override ~ 's') if interval_override else 'Off' }}</div>
+                <div class="meta-sub">
+                    {% if interval_override and feed_interval and interval_override < feed_interval %}faster than TennisTicker asks
+                    {% elif interval_override and feed_interval and interval_override > feed_interval %}slower than TennisTicker asks
+                    {% elif interval_override %}same as TennisTicker{% else %}uses TennisTicker's value{% endif %}
+                </div>
+            </div>
+        </div>
+
         <form method="post" action="/admin/scrape-interval" class="interval-form">
             <label for="interval">Polling interval (seconds)</label>
             <div class="interval-row">
@@ -345,13 +371,9 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
             </div>
         </form>
         <p class="hint">
-            {% if interval_override %}
-            Fixed at <strong>{{ interval_override }}s</strong> by this page.
-            {% else %}
-            Following the feed's suggestion (currently <strong>{{ scrape_interval }}s</strong>).
-            {% endif %}
-            {% if feed_interval %}TennisTicker suggests {{ feed_interval }}s.{% endif %}
-            Lower is quicker on air but sends more requests to TennisTicker. Applies immediately and is saved.
+            TennisTicker sends the interval it wants with every update. A value set here overrides it;
+            <em>Follow feed</em> goes back to TennisTicker's. Lower is quicker on air but sends more requests
+            to TennisTicker. Applies immediately and is saved.
         </p>
     </div>
 

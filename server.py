@@ -47,6 +47,7 @@ SCRAPE_INTERVAL = SCRAPE_INTERVAL_DEFAULT   # seconds between feed fetches (in e
 SCRAPE_INTERVAL_OVERRIDE = None
 SCRAPE_INTERVAL_MIN, SCRAPE_INTERVAL_MAX = 1, 3600
 FEED_SUGGESTED_INTERVAL = None   # last <refresh> value the feed sent, shown on /admin
+FEED_SUGGESTED_AT = None         # when the feed last sent it (unix time)
 CURRENT_TOURNAMENT_ID = os.getenv("TOURNAMENT_ID", '13')
 # A feed can carry matches from several tournaments; each match has its own <tournid>.
 # When non-empty, only matches with these tournids are shown anywhere (set on /config).
@@ -1041,10 +1042,15 @@ class XMLCacheManager:
 
         # --- UPDATE REFRESH INTERVAL (Thread-safe) ---
         # The feed suggests an interval (<config><refresh>); an interval set on /admin wins.
-        global FEED_SUGGESTED_INTERVAL
+        global FEED_SUGGESTED_INTERVAL, FEED_SUGGESTED_AT
+        feed_interval = self.get_refresh_interval_from_xml(root)
+        if feed_interval and feed_interval != FEED_SUGGESTED_INTERVAL:
+            # Remembered so /admin can show it while paused or straight after a restart
+            self.save_setting("feed_suggested_interval", f"{feed_interval}:{int(time.time())}")
         with state_lock:
-            feed_interval = self.get_refresh_interval_from_xml(root)
-            FEED_SUGGESTED_INTERVAL = feed_interval
+            if feed_interval:
+                FEED_SUGGESTED_INTERVAL = feed_interval
+                FEED_SUGGESTED_AT = int(time.time())
             new_scrape_interval = SCRAPE_INTERVAL_OVERRIDE or feed_interval or SCRAPE_INTERVAL
             if new_scrape_interval != SCRAPE_INTERVAL:
                 source = "admin setting" if SCRAPE_INTERVAL_OVERRIDE else "feed"
@@ -1416,8 +1422,14 @@ def load_persisted_settings(mgr):
     """Apply admin settings saved in the DB (they override env defaults)."""
     global CURRENT_TOURNAMENT_ID, TT_USERID, TT_CONTRACT, MATCH_TOURNID_FILTER, RESULT_HOLD_MINUTES
     global FEED_POLLING_ENABLED, FEED_POLLING_CHANGED_AT, SCRAPE_INTERVAL_OVERRIDE, SCRAPE_INTERVAL
+    global FEED_SUGGESTED_INTERVAL, FEED_SUGGESTED_AT
 
     with state_lock:
+        saved_feed = (mgr.get_setting("feed_suggested_interval") or "").split(":")
+        if len(saved_feed) == 2 and all(p.isdigit() for p in saved_feed) and int(saved_feed[0]) > 0:
+            FEED_SUGGESTED_INTERVAL, FEED_SUGGESTED_AT = int(saved_feed[0]), int(saved_feed[1])
+            if not SCRAPE_INTERVAL_OVERRIDE:
+                SCRAPE_INTERVAL = FEED_SUGGESTED_INTERVAL
         saved_interval = mgr.get_setting("scrape_interval_override")
         if saved_interval and str(saved_interval).isdigit() and \
                 SCRAPE_INTERVAL_MIN <= int(saved_interval) <= SCRAPE_INTERVAL_MAX:
@@ -2617,6 +2629,7 @@ def admin_page():
         polling_changed_at = FEED_POLLING_CHANGED_AT
         interval_override = SCRAPE_INTERVAL_OVERRIDE
         feed_interval = FEED_SUGGESTED_INTERVAL
+        feed_interval_at = FEED_SUGGESTED_AT
 
     response = make_response(render_template(
         'admin.html',
@@ -2627,6 +2640,8 @@ def admin_page():
         feed_polling=polling,
         interval_override=interval_override,
         feed_interval=feed_interval,
+        feed_interval_at=(datetime.fromtimestamp(feed_interval_at).strftime('%Y-%m-%d %H:%M')
+                          if feed_interval_at else None),
         interval_min=SCRAPE_INTERVAL_MIN,
         interval_max=SCRAPE_INTERVAL_MAX,
         feed_polling_changed=(datetime.fromtimestamp(polling_changed_at).strftime('%Y-%m-%d %H:%M')
@@ -2722,6 +2737,7 @@ def get_all_scores(court_number=None):
             current_tour_id = CURRENT_TOURNAMENT_ID
             refresh_sec = SCRAPE_INTERVAL
             polling = FEED_POLLING_ENABLED
+            feed_requested = FEED_SUGGESTED_INTERVAL
 
         # Compute last_updated from the latest timestamp across all returned matches
         last_updated_str = None
@@ -2740,6 +2756,8 @@ def get_all_scores(court_number=None):
             "tournament_id": current_tour_id,
             "last_updated": last_updated_str,
             "refresh_interval_seconds": refresh_sec,
+            # What TennisTicker asks for (<config><refresh>); refresh_interval_seconds is what is used
+            "feed_requested_interval_seconds": feed_requested,
             # "paused" = an admin has stopped TennisTicker polling; data is the last received
             "feed_polling": "on" if polling else "paused",
             "match_count": len(match_data),
