@@ -104,6 +104,49 @@ scraper_wake = Event()   # set to cut the scraper's sleep short (e.g. polling re
 
 
 # ====================================================================
+# Database lock
+# ====================================================================
+class DbLock:
+    """
+    The lock around every use of the shared DB connection, which also keeps a Postgres
+    connection healthy:
+      - on entry, reconnects if the connection was lost (e.g. the Postgres container
+        restarted), instead of failing every request until the app is restarted;
+      - on exit, ends any transaction left open: rolls back a failed one (otherwise every
+        later query fails with "current transaction is aborted") and commits one left
+        open by a read (otherwise the connection sits "idle in transaction").
+    Write paths still commit/roll back themselves; this only cleans up what they leave.
+    SQLite connections are left alone.
+    """
+    _INTRANS, _INERROR = 2, 3   # psycopg2 / psycopg transaction_status values
+
+    def __init__(self, manager):
+        self._lock = Lock()
+        self._manager = manager
+
+    def __enter__(self):
+        self._lock.acquire()
+        try:
+            self._manager._ensure_connected()
+        except Exception as e:
+            print(f"Database reconnect failed: {e}")
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        try:
+            self._manager._end_open_transaction()
+        finally:
+            self._lock.release()
+        return False
+
+    def acquire(self, *args, **kwargs):
+        return self._lock.acquire(*args, **kwargs)
+
+    def release(self):
+        self._lock.release()
+
+
+# ====================================================================
 # XMLCacheManager Class
 # ====================================================================
 class XMLCacheManager:
@@ -112,8 +155,9 @@ class XMLCacheManager:
         self.conn = self._connect(db_name)
         self.param_style = 'sqlite' if isinstance(self.conn, sqlite3.Connection) else 'postgres'
         # Serializes all cursor/commit calls: self.conn is shared between the
-        # background scraper thread and Flask request handlers.
-        self.db_lock = Lock()
+        # background scraper thread and Flask request handlers. DbLock also keeps a
+        # Postgres connection healthy (reconnect, no stuck transactions).
+        self.db_lock = DbLock(self)
         self._latest_cache = None  # cached result of _load_all_matches(), cleared on any write
         self.create_tables()
         # Commentator manual scoring: {matchid: state}; active entries override the feed score
@@ -126,19 +170,56 @@ class XMLCacheManager:
         db_url = os.getenv("DATABASE_URL", "")
         if db_url:
             try:
-                import importlib
-
-                # Prefer psycopg v3 when available; fall back to psycopg2.
-                for module_name in ("psycopg", "psycopg2"):
-                    try:
-                        pg_module = importlib.import_module(module_name)
-                        return pg_module.connect(db_url)
-                    except Exception:
-                        continue
-
-                raise RuntimeError("No compatible PostgreSQL driver found (psycopg or psycopg2).")
+                return self._connect_postgres(db_url)
             except Exception as e:
                 print(f"Failed to connect to Postgres via DATABASE_URL: {e}. Falling back to SQLite.")
+        return self._connect_sqlite(db_name)
+
+    @staticmethod
+    def _connect_postgres(db_url):
+        import importlib
+
+        # Prefer psycopg v3 when available; fall back to psycopg2.
+        last_error = None
+        for module_name in ("psycopg", "psycopg2"):
+            try:
+                pg_module = importlib.import_module(module_name)
+            except ImportError:
+                continue
+            try:
+                return pg_module.connect(db_url)
+            except Exception as e:
+                last_error = e
+        raise last_error or RuntimeError("No compatible PostgreSQL driver found (psycopg or psycopg2).")
+
+    def _ensure_connected(self):
+        """Reconnect a lost Postgres connection (called by DbLock with the lock held)."""
+        if self.param_style != 'postgres' or not getattr(self.conn, "closed", False):
+            return
+        print("Postgres connection lost - reconnecting...")
+        # Postgres only: falling back to SQLite here would silently switch to an empty database
+        self.conn = self._connect_postgres(os.getenv("DATABASE_URL", ""))
+        self._latest_cache = None
+        print("Postgres reconnected.")
+
+    def _end_open_transaction(self):
+        """Roll back a failed transaction / commit one left open by reads (Postgres only)."""
+        if self.param_style != 'postgres' or getattr(self.conn, "closed", False):
+            return
+        try:
+            status = int(self.conn.info.transaction_status)
+            if status == DbLock._INERROR:
+                self.conn.rollback()
+            elif status == DbLock._INTRANS:
+                self.conn.commit()
+        except Exception as e:
+            print(f"Could not end open database transaction: {e}")
+            try:
+                self.conn.rollback()
+            except Exception:
+                pass
+
+    def _connect_sqlite(self, db_name):
         # SQLite fallback. timeout= gives writers/readers a grace period instead of
         # raising "database is locked" immediately; WAL lets reads proceed while the
         # scraper thread writes, since both share this single connection.
@@ -728,6 +809,9 @@ class XMLCacheManager:
                     ON CONFLICT (player_key) DO UPDATE SET {update_sql}
                 """, (player_key, *[values[c] for c in self.PLAYER_BIO_FIELDS], int(time.time())))
                 self.conn.commit()
+                # Clear again now the row is committed: a request between the clear above and
+                # this commit may have re-cached the old bios, which would then stick.
+                self._bios_cache = None
                 return True
             except Exception as e:
                 print(f"Error saving player bio '{player_key}': {e}")
@@ -989,6 +1073,13 @@ class XMLCacheManager:
         with self.db_lock:
             cursor = self.conn.cursor()
 
+            # One query for every stored row instead of one SELECT per feed match per cycle
+            # (the lock is held for the whole write, so this shortens the time requests wait).
+            cursor.execute("SELECT * FROM matches")
+            existing_cols = [d[0] for d in cursor.description]
+            existing_rows = {str(r[existing_cols.index('matchid')]): dict(zip(existing_cols, r))
+                             for r in cursor.fetchall()}
+
             for match_elem in all_xml_elems:
                 match_id_elem = match_elem.find('matchid')
                 if match_id_elem is None or not match_id_elem.text:
@@ -1126,24 +1217,17 @@ class XMLCacheManager:
                     candidate_data[f"set{i}_tb"] = tb
 
                 # --- 4. CHECK FOR CHANGES ---
-                if self.param_style == 'sqlite':
-                    cursor.execute("SELECT * FROM matches WHERE matchid=?", (match_id,))
-                else:
-                    cursor.execute("SELECT * FROM matches WHERE matchid=%s", (match_id,))
-                row = cursor.fetchone()
+                existing_data = existing_rows.get(match_id)
 
                 should_update = False
                 score_changed = False
                 score_keys = ['matchstatus', 'game1', 'game2', 'player2serve'] + \
                     [f"set{i}_p{p}" for i in range(1, MAX_SETS + 1) for p in (1, 2)]
 
-                if row is None:
+                if existing_data is None:
                     should_update = True
                     score_changed = True
                 else:
-                    cols = [d[0] for d in cursor.description]
-                    existing_data = dict(zip(cols, row))
-
                     for key, new_val in candidate_data.items():
                         existing_val = existing_data.get(key)
                         if existing_val != new_val:
@@ -1176,6 +1260,8 @@ class XMLCacheManager:
                     """
 
                     cursor.execute(sql, tuple(values))
+                    # Keep the snapshot current in case the feed lists this match again
+                    existing_rows[match_id] = {**(existing_data or {}), **candidate_data}
                     updates_made += 1
                     changed_match_ids.append(match_id)
 
