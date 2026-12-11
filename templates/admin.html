@@ -239,6 +239,33 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
         .logout-form {
             margin-left: auto;
         }
+
+        .polling-row {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            flex-wrap: wrap;
+        }
+
+        .polling-state {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            font-weight: 600;
+        }
+
+        .polling-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: var(--success-color);
+        }
+
+        .polling-state.paused { color: var(--error-color); }
+        .polling-state.paused .polling-dot { background: var(--error-color); }
+        .polling-state.on { color: var(--success-color); }
+
+        .polling-row form { margin: 0 0 0 auto; }
     </style>
 </head>
 <body>
@@ -275,6 +302,33 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
         <div class="notice error">{{ error }}</div>
         {% endif %}
 
+        <div class="polling-row">
+            <div>
+                <div class="meta-label">TennisTicker polling</div>
+                {% if feed_polling %}
+                <div class="polling-state on"><span class="polling-dot"></span>On: fetching every {{ scrape_interval }}s</div>
+                {% else %}
+                <div class="polling-state paused"><span class="polling-dot"></span>Paused{% if feed_polling_changed %} since {{ feed_polling_changed }}{% endif %}</div>
+                {% endif %}
+            </div>
+            <form method="post" action="/admin/feed-polling">
+                {% if feed_polling %}
+                <input type="hidden" name="enabled" value="0">
+                <button class="btn secondary" type="submit">Pause polling</button>
+                {% else %}
+                <input type="hidden" name="enabled" value="1">
+                <button class="btn" type="submit">Resume polling</button>
+                {% endif %}
+            </form>
+        </div>
+        <p class="hint">
+            Pause when no event is running to stop all requests to TennisTicker (scoreboard feed
+            and match stats). Everything keeps serving the last data received; resume fetches
+            straight away. The setting is saved, so it survives restarts.
+        </p>
+    </div>
+
+    <div class="card">
         <div class="meta-grid">
             <div class="meta-item">
                 <div class="meta-label">Current User ID</div>

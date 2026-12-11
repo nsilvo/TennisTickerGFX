@@ -25,7 +25,7 @@ import difflib
 import functools
 import itertools
 from datetime import datetime, timedelta
-from threading import Thread, Lock
+from threading import Thread, Lock, Event
 from flask import (
     Flask, jsonify, request, render_template, make_response,
     session, redirect, url_for
@@ -51,6 +51,10 @@ MATCH_TOURNID_FILTER = [t.strip() for t in os.getenv("MATCH_TOURNID_FILTER", "")
 RESULT_HOLD_MINUTES = int(os.getenv("RESULT_HOLD_MINUTES", "5"))
 released_results = set()   # match ids whose result hold was ended early
 ENABLE_SCRAPER = os.getenv("ENABLE_SCRAPER", "true").strip().lower() in ("1", "true", "yes", "on")
+# Admin switch (/admin, saved in the DB): when False the app stops calling TennisTicker
+# (the scoreboard feed and the per-match stats) and serves the last data it has.
+FEED_POLLING_ENABLED = True
+FEED_POLLING_CHANGED_AT = None   # unix time of the last pause/resume, for the admin page
 SERVER_PORT = int(os.getenv("PORT", "5000"))
 
 # TennisTicker feed credentials (runtime-changeable via /admin, persisted in DB)
@@ -96,6 +100,7 @@ socketio = SocketIO(
 )
 manager = None
 state_lock = Lock()
+scraper_wake = Event()   # set to cut the scraper's sleep short (e.g. polling resumed on /admin)
 
 
 # ====================================================================
@@ -1321,8 +1326,15 @@ class XMLCacheManager:
 def load_persisted_settings(mgr):
     """Apply admin settings saved in the DB (they override env defaults)."""
     global CURRENT_TOURNAMENT_ID, TT_USERID, TT_CONTRACT, MATCH_TOURNID_FILTER, RESULT_HOLD_MINUTES
+    global FEED_POLLING_ENABLED, FEED_POLLING_CHANGED_AT
 
     with state_lock:
+        saved_polling = mgr.get_setting("feed_polling_enabled")
+        if saved_polling is not None:
+            FEED_POLLING_ENABLED = saved_polling != "0"
+        saved_polling_at = mgr.get_setting("feed_polling_changed_at")
+        if saved_polling_at and str(saved_polling_at).isdigit():
+            FEED_POLLING_CHANGED_AT = int(saved_polling_at)
         saved_hold = mgr.get_setting("result_hold_minutes")
         if saved_hold is not None and str(saved_hold).isdigit():
             RESULT_HOLD_MINUTES = int(saved_hold)
@@ -1341,7 +1353,8 @@ def load_persisted_settings(mgr):
 
     load_lta_schedule(mgr)
     print(f"Settings loaded: tournament={CURRENT_TOURNAMENT_ID}, userid={TT_USERID}, contract={TT_CONTRACT}, "
-          f"match filter={MATCH_TOURNID_FILTER or 'all'}")
+          f"match filter={MATCH_TOURNID_FILTER or 'all'}, "
+          f"TennisTicker polling={'on' if FEED_POLLING_ENABLED else 'PAUSED'}")
 
 
 def continuous_scraper_loop():
@@ -1361,13 +1374,16 @@ def continuous_scraper_loop():
         # Run scheduled tasks
         schedule.run_pending()
 
-        xml_data = manager.fetch_xml_data()
-        if xml_data:
-            manager.parse_and_cache_data(xml_data)
-            try:
-                link_lta_schedule()
-            except Exception as e:
-                print(f"Error linking LTA schedule: {e}")
+        with state_lock:
+            polling = FEED_POLLING_ENABLED
+        if polling:
+            xml_data = manager.fetch_xml_data()
+            if xml_data:
+                manager.parse_and_cache_data(xml_data)
+                try:
+                    link_lta_schedule()
+                except Exception as e:
+                    print(f"Error linking LTA schedule: {e}")
 
         # Emit a simple UTC time heartbeat for the dashboard clock (dashboards only)
         try:
@@ -1381,7 +1397,9 @@ def continuous_scraper_loop():
 
         with state_lock:
             sleep_time = SCRAPE_INTERVAL
-        time.sleep(sleep_time)
+        # Like time.sleep, but set_feed_polling() can wake it so a resume fetches at once
+        scraper_wake.wait(sleep_time)
+        scraper_wake.clear()
 
 
 # ====================================================================
@@ -2488,11 +2506,17 @@ def admin_page():
                 else:
                     message = "No changes made."
 
+    flash = session.pop('admin_flash', None)   # set by the polling switch (post/redirect/get)
+    if flash and not message and not error:
+        message = flash
+
     with state_lock:
         current_userid = TT_USERID
         current_contract = TT_CONTRACT
         tour_id = CURRENT_TOURNAMENT_ID
         interval = SCRAPE_INTERVAL
+        polling = FEED_POLLING_ENABLED
+        polling_changed_at = FEED_POLLING_CHANGED_AT
 
     response = make_response(render_template(
         'admin.html',
@@ -2500,6 +2524,9 @@ def admin_page():
         tt_contract=current_contract,
         tournament_id=tour_id,
         scrape_interval=interval,
+        feed_polling=polling,
+        feed_polling_changed=(datetime.fromtimestamp(polling_changed_at).strftime('%Y-%m-%d %H:%M')
+                              if polling_changed_at else None),
         message=message,
         error=error
     ))
@@ -2507,6 +2534,41 @@ def admin_page():
     response.headers['Pragma'] = 'no-cache'
     response.headers['Expires'] = '0'
     return response
+
+
+def set_feed_polling(enabled):
+    """Pause or resume all TennisTicker requests; saved so it survives restarts."""
+    global FEED_POLLING_ENABLED, FEED_POLLING_CHANGED_AT
+    now = int(time.time())
+    with state_lock:
+        changed = FEED_POLLING_ENABLED != enabled
+        FEED_POLLING_ENABLED = enabled
+        if changed:
+            FEED_POLLING_CHANGED_AT = now
+    if changed:
+        print(f"\n*** TENNISTICKER POLLING {'RESUMED' if enabled else 'PAUSED'} (admin) ***\n")
+        if manager:
+            manager.save_setting("feed_polling_enabled", "1" if enabled else "0")
+            manager.save_setting("feed_polling_changed_at", str(now))
+        if enabled:
+            scraper_wake.set()   # fetch straight away instead of after the current sleep
+    return changed
+
+
+@app.route('/admin/feed-polling', methods=['POST'])
+@admin_required
+def admin_feed_polling():
+    """Admin switch: pause/resume polling of the TennisTicker API."""
+    enabled = request.form.get('enabled') == '1'
+    changed = set_feed_polling(enabled)
+    if not changed:
+        session['admin_flash'] = f"TennisTicker polling was already {'on' if enabled else 'paused'}."
+    elif enabled:
+        session['admin_flash'] = "TennisTicker polling resumed - fetching the feed now."
+    else:
+        session['admin_flash'] = ("TennisTicker polling paused. Scores, vMix and overlays keep serving "
+                                  "the last data received until you resume.")
+    return redirect(url_for("admin_page"))
 
 
 @app.route('/api/v1/scores', methods=['GET'])
@@ -2522,6 +2584,7 @@ def get_all_scores(court_number=None):
         with state_lock:
             current_tour_id = CURRENT_TOURNAMENT_ID
             refresh_sec = SCRAPE_INTERVAL
+            polling = FEED_POLLING_ENABLED
 
         # Compute last_updated from the latest timestamp across all returned matches
         last_updated_str = None
@@ -2540,6 +2603,8 @@ def get_all_scores(court_number=None):
             "tournament_id": current_tour_id,
             "last_updated": last_updated_str,
             "refresh_interval_seconds": refresh_sec,
+            # "paused" = an admin has stopped TennisTicker polling; data is the last received
+            "feed_polling": "on" if polling else "paused",
             "match_count": len(match_data),
             "matches": match_data
         })
@@ -2660,6 +2725,12 @@ def get_match_tt_stats(match_id):
     cached = _tt_stats_cache.get(match_id)
     if cached and time.time() - cached[0] < TT_STATS_CACHE_SEC:
         return jsonify(cached[1])
+    with state_lock:
+        polling = FEED_POLLING_ENABLED
+    if not polling:   # admin paused TennisTicker polling: serve what we have, call nothing
+        if cached:
+            return jsonify(cached[1])
+        return jsonify({"status": "success", "matchid": match_id, "available": False, "feed_polling": "paused"})
     try:
         response = requests.get(TT_STATS_URL + match_id, timeout=5)
         response.raise_for_status()
