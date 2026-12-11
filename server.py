@@ -3136,6 +3136,9 @@ def _lta_record(text):
     return [int(m.group(1)), int(m.group(2))] if m else None
 
 
+LTA_PROFILE_RE = re.compile(r'/player-profile/([0-9A-Fa-f-]{36})')
+
+
 def lta_player_details(session, tournament_id, player_no):
     """
     Scrape the tournament player page + global profile into bio-ready facts.
@@ -3145,9 +3148,20 @@ def lta_player_details(session, tournament_id, player_no):
                        params={"id": tournament_id, "player": player_no}, timeout=30).text
     events = [_lta_text(e) for e in re.findall(
         r'event\.aspx\?id=[^"]*" class="nav-link text--link-white"><span class="nav-link__value">([^<]+)', page)]
-    guid = re.search(r'/player-profile/([0-9A-Fa-f-]{36})', page)
+    guid = LTA_PROFILE_RE.search(page)
+    return lta_profile_details(session, f"{LTA_BASE}/player-profile/{guid.group(1)}" if guid else "", events)
+
+
+def lta_profile_details(session, profile_url, events=None):
+    """
+    Scrape an LTA player profile (competitions.lta.org.uk/player-profile/<id>) into
+    bio-ready facts: {"lta_url", "full_name", "stats"}. Works without a tournament,
+    so a single player can be loaded from their profile link or a name search.
+    """
+    guid = LTA_PROFILE_RE.search(profile_url or "")
     stats = {"member_no": "", "year_of_birth": "", "county": "", "wtn": {}, "records": {},
-             "form": [], "titles": [], "events": events, "scraped": datetime.now().strftime("%Y-%m-%d")}
+             "form": [], "titles": [], "events": list(events or []),
+             "scraped": datetime.now().strftime("%Y-%m-%d")}
     details = {"lta_url": "", "full_name": "", "stats": stats}
     if not guid:
         return details
@@ -3529,6 +3543,128 @@ def api_lta_import():
                                  message="Opening LTA tournament…")
         Thread(target=run_lta_import, args=(found.group(1),), daemon=True).start()
     return jsonify(lta_import_status)
+
+
+# --------------------------------------------------------------------
+# LTA lookup for every feed player (tennis counterpart of the Padel API / FIP imports):
+# no tournament link needed - saved LTA profile links are refreshed, the rest are
+# found with LTA's public player search and accepted only on a single exact-name match.
+# --------------------------------------------------------------------
+LTA_REFRESH_HOURS = 20
+lta_feed_import_status = {"running": False, "done": 0, "total": 0, "message": "", "error": ""}
+_LTA_SEARCH_RESULT_RE = re.compile(
+    r'href="/player-profile/([0-9A-Fa-f-]{36})" class="nav-link media__link">'
+    r'<span class="nav-link__value">([^<]+)</span></a>\s*(?:<span class="media__title-aside">\((\d+)\))?')
+
+
+def lta_find_player(session, name):
+    """
+    (profile_url, reason) for a "First Surname" via LTA's player search. profile_url is
+    "" unless exactly one result has exactly this name (accents/case/punctuation ignored);
+    reason is then "not found" or "ambiguous (n players)".
+    """
+    wanted = _padel_name(name)
+    if not wanted:
+        return "", "no name"
+    resp = session.get(f"{LTA_BASE}/find/player", params={"q": name}, timeout=30)
+    resp.raise_for_status()
+    exact = {guid.lower() for guid, found, _member in _LTA_SEARCH_RESULT_RE.findall(resp.text)
+             if _padel_name(_lta_text(found)) == wanted}
+    if len(exact) == 1:
+        return f"{LTA_BASE}/player-profile/{exact.pop()}", ""
+    return "", ("not found" if not exact else f"ambiguous ({len(exact)} players)")
+
+
+def _lta_bio_update(bio, name, country, details):
+    """Bio columns after adding LTA profile data: staff-entered text is kept, empty fields are filled."""
+    first, _, surname = (name or "").strip().partition(" ")
+    found = lta_bio_fields({"first": first, "surname": surname, "country": country}, details)
+    fields = {c: bio.get(c) or '' for c in manager.PLAYER_BIO_FIELDS}
+    for col in ("display_name", "country", "born", "hometown", "career", "notes"):
+        fields[col] = fields[col] or found[col]
+    fields["lta_url"], fields["lta_stats"] = found["lta_url"], found["lta_stats"]
+    return fields
+
+
+def run_lta_feed_import(force=False):
+    """Background job: load LTA profile data for every player in the feed (see section comment)."""
+    status = lta_feed_import_status
+    try:
+        players = collect_known_players()
+        bios = manager.get_all_player_bios(include_aliases=False)
+        cutoff = (datetime.now() - timedelta(hours=LTA_REFRESH_HOURS)).strftime("%Y-%m-%d")
+        todo, fresh, no_name = [], 0, 0
+        for key, info in players.items():
+            bio = bios.get(key) or {}
+            if not force and bio.get('lta_url') and (parse_lta_stats(bio).get("scraped") or "") >= cutoff:
+                fresh += 1
+            elif bio.get('lta_url') or padel_search_name(key, bio, info["name"]):
+                todo.append((key, info))
+            else:
+                no_name += 1   # only "SURNAME I" known: too ambiguous to search
+        session = lta_session()
+        status.update(total=len(todo), message=f"Looking up {len(todo)} player(s) on LTA…")
+        done = [0]
+
+        def fetch(item):
+            key, info = item
+            bio = bios.get(key) or {}
+            name = padel_search_name(key, bio, info["name"])
+            try:
+                url, reason = (bio['lta_url'], "") if bio.get('lta_url') else lta_find_player(session, name)
+                details = lta_profile_details(session, url) if url else None
+                if details and details["lta_url"]:
+                    # Feed name (properly cased) as the fallback display name; LTA's own is preferred
+                    return key, (bio.get('display_name') or info["name"], bio.get('country') or info["country"],
+                                 details), ""
+                return key, None, reason or "profile not readable"
+            except Exception as e:
+                print(f"LTA lookup: failed for {key}: {e}")
+                return key, None, "error"
+            finally:
+                done[0] += 1
+                status.update(done=done[0], message=f"Checked {done[0]}/{len(todo)} players on LTA…")
+
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(LTA_IMPORT_WORKERS) as pool:
+            results = list(pool.map(fetch, todo))
+        saved, ambiguous, missing, failed = 0, [], 0, []
+        for key, found, reason in results:
+            if found and manager.save_player_bio(key, _lta_bio_update(manager.get_player_bio(key) or {}, *found)):
+                saved += 1
+            elif reason.startswith("ambiguous"):
+                ambiguous.append(f"{players[key]['name']} ({reason[11:-1]})")
+            elif reason == "error" or found:
+                failed.append(players[key]["name"])
+            else:
+                missing += 1
+        status["message"] = (f"LTA lookup finished: {saved} player(s) updated, {missing} not on LTA, "
+                             f"{fresh} already up to date"
+                             + (f", {no_name} with only an initial (add their full name to look them up)" if no_name else "")
+                             + ".")
+        if ambiguous:
+            status["message"] += (" Several LTA players share these names - paste the right profile link on the"
+                                  " player: " + ", ".join(ambiguous) + ".")
+        if failed:
+            status["message"] += " Failed: " + ", ".join(failed) + "."
+    except Exception as e:
+        status["error"] = f"LTA lookup failed: {e}"
+    finally:
+        status["running"] = False
+
+
+@app.route('/api/v1/lta_feed_import', methods=['GET', 'POST'])
+def api_lta_feed_import():
+    """POST: look up every feed player on LTA ({force: 1} refetches all). GET: progress."""
+    if request.method == 'POST':
+        if manager is None:
+            return jsonify({"error": "Cache manager not initialized."}), 503
+        if lta_feed_import_status["running"]:
+            return jsonify({"error": "An LTA lookup is already running.", **lta_feed_import_status}), 409
+        force = (request.form.get('force') or (request.get_json(silent=True) or {}).get('force')) in ('1', 1, True)
+        lta_feed_import_status.update(running=True, done=0, total=0, error="", message="Starting LTA lookup…")
+        Thread(target=run_lta_feed_import, args=(force,), daemon=True).start()
+    return jsonify(lta_feed_import_status)
 
 
 @app.route('/players/export.csv', methods=['GET'])
@@ -5213,6 +5349,7 @@ def players_page():
                     fields['display_name'] = request.form.get('player_key', '').strip()
                 fields['fip_url'] = fields['fip_url'].strip()
                 fields['fip_stats'] = (existing.get('fip_stats') or '') if fields['fip_url'] else ''
+                fields['lta_url'] = fields['lta_url'].strip()
                 # A newly entered Padel API player ID / FIP link is fetched straight away
                 fetch_note = ""
                 if fields['padel_id'] and (fields['padel_id'] != existing.get('padel_id') or not fields['padel_stats']):
@@ -5238,6 +5375,18 @@ def players_page():
                             fetch_note += f" Loaded FIP profile for {stats.get('name') or 'player'}."
                         except Exception as e:
                             fetch_note += f" Could not load the FIP profile: {e}"
+                # A newly entered LTA profile link is fetched straight away too (tennis players)
+                if fields['lta_url'] and (fields['lta_url'] != existing.get('lta_url') or not fields['lta_stats']):
+                    if not LTA_PROFILE_RE.search(fields['lta_url']):
+                        fetch_note += f" LTA link not recognised - expected {LTA_BASE}/player-profile/…"
+                    else:
+                        try:
+                            details = lta_profile_details(lta_session(), fields['lta_url'])
+                            fields.update(_lta_bio_update(fields, fields.get('display_name') or player_key,
+                                                          fields.get('country') or '', details))
+                            fetch_note += f" Loaded LTA profile for {details.get('full_name') or 'player'}."
+                        except Exception as e:
+                            fetch_note += f" Could not load the LTA profile: {e}"
                 if manager.save_player_bio(player_key, fields):
                     message = f"Saved bio for {fields.get('display_name') or player_key}." + fetch_note
                 else:
@@ -5262,6 +5411,9 @@ def players_page():
         'players.html',
         players=player_rows,
         duplicates=possible_duplicate_players(player_rows),
+        # Current event's LTA tournament (from the order-of-play link on /config), to prefill the import
+        lta_tournament_url=(f"{LTA_BASE}/tournament/{lta_schedule['tournament_id']}/players"
+                            if lta_schedule.get("tournament_id") else ""),
         message=message,
         error=error
     ))

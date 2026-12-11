@@ -223,7 +223,7 @@ textarea { min-height: 80px; resize: vertical; }
                 </div>
                 <label for="f-notes">Commentator notes</label>
                 <textarea name="notes" id="f-notes" placeholder="Anything a commentator should know - story lines, playing style, injuries, head-to-heads…"></textarea>
-                <label for="f-lta_url">LTA profile URL <span class="label-hint">(paste the exact profile so links skip the name search)</span></label>
+                <label for="f-lta_url">LTA profile URL <span class="label-hint">(tennis - WTN, win-loss, titles, form; fetched when you save)</span></label>
                 <input type="text" name="lta_url" id="f-lta_url" placeholder="https://competitions.lta.org.uk/player-profile/…">
                 <div class="api-line" id="lta-search-line"></div>
                 <label for="f-padel_id">Padel API player ID <span class="label-hint">(pro ranking, record, partner; fetched when you save - normally filled by the import)</span></label>
@@ -261,10 +261,21 @@ textarea { min-height: 80px; resize: vertical; }
             <button class="btn" type="submit">⬆ Import CSV</button>
         </form>
         <form class="import-row" id="lta-import-form">
-            <input type="text" name="url" id="lta-import-url" placeholder="Or import live from an LTA tournament link: https://competitions.lta.org.uk/tournament/…/players">
-            <button class="btn" type="submit">🎾 Import from LTA</button>
+            <input type="text" name="url" id="lta-import-url" value="{{ lta_tournament_url }}"
+                   placeholder="Or import live from an LTA tournament link: https://competitions.lta.org.uk/tournament/…/players">
+            <button class="btn" type="submit">🎾 Import from LTA tournament</button>
         </form>
+        {% if lta_tournament_url %}<p class="hint" style="margin-top:4px">Pre-filled with this event's LTA tournament (from the order-of-play link on Config).</p>{% endif %}
         <div class="api-line" id="lta-import-status"></div>
+        <form class="import-row" id="lta-feed-import-form">
+            <span class="hint" style="flex:1">Tennis: look up every player in the feed on LTA (competitions.lta.org.uk) - no
+                tournament link needed. Saved LTA profile links are refreshed; other players are found by name and only
+                accepted when exactly one LTA player has that name. Fills WTN, win-loss, titles, recent form, year of birth
+                and county; staff-entered text is kept. Players fetched in the last day are skipped.</span>
+            <label class="inline-check"><input type="checkbox" name="force" value="1"> Refetch all</label>
+            <button class="btn" type="submit">🎾 Match feed players to LTA</button>
+        </form>
+        <div class="api-line" id="lta-feed-import-status"></div>
         <form method="post" action="/players" class="import-row">
             <input type="hidden" name="form_name" value="padel_token">
             <input type="password" name="padel_api_token" id="padel-token" autocomplete="off" style="flex:1 1 320px"
@@ -424,6 +435,28 @@ document.getElementById('padel-import-form').addEventListener('submit', async e 
     if (resp.ok) pollPadelImport();
 });
 pollPadelImport();
+
+// LTA lookup for every feed player (tennis): same pattern
+const ltaFeedStatusEl = document.getElementById('lta-feed-import-status');
+function showLtaFeedStatus(s){
+    ltaFeedStatusEl.textContent = s.error || (s.running && s.total ? `${s.message}` : s.message) || '';
+    ltaFeedStatusEl.style.color = s.error ? 'var(--error-color)' : '';
+}
+async function pollLtaFeedImport(){
+    const s = await (await fetch('/api/v1/lta_feed_import')).json();
+    showLtaFeedStatus(s);
+    if (s.running) setTimeout(pollLtaFeedImport, 1500);
+    else if (s.message && s.message.startsWith('LTA lookup finished')) {
+        ltaFeedStatusEl.innerHTML = `${esc(s.message)} <a href="/players">Reload to see bios ↻</a>`;
+    }
+}
+document.getElementById('lta-feed-import-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const resp = await fetch('/api/v1/lta_feed_import', { method: 'POST', body: new FormData(e.target) });
+    showLtaFeedStatus(await resp.json());
+    if (resp.ok) pollLtaFeedImport();
+});
+pollLtaFeedImport();
 
 // FIP website import: same pattern
 const fipStatusEl = document.getElementById('fip-import-status');
