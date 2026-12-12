@@ -1651,6 +1651,7 @@ function courtExtrasHTML(ms, current){
 const manualStates = new Map();   // matchid -> server summary (rules, can_undo, …)
 let manualQueue = Promise.resolve();
 let manualError = '';
+let manualNeedsLogin = false;   // scoring needs a scorer sign-in (/scorer/login)
 let stopArmed = false;
 const manualPending = new Set();  // matchids with a state fetch in flight
 const rulesDraft = {};            // unsaved format choices per form, kept across live re-renders
@@ -1685,6 +1686,7 @@ function manualAction(action, extra){
             });
             const j = await resp.json();
             manualError = resp.ok ? '' : (j.error || 'Action failed');
+            manualNeedsLogin = resp.status === 401;
             if (resp.ok){
                 manualStates.set(id, j.active ? { ...j.state, feed_newer: j.feed_newer } : null);
                 if (j.match){
@@ -1727,7 +1729,9 @@ function manualScoreHTML(m, live){
     const st = manualStates.get(id);
     const n1 = fullSideName(m.player1_full || m.player1) || 'Side 1';
     const n2 = fullSideName(m.player2_full || m.player2) || 'Side 2';
-    const err = manualError ? `<div class="notice error">${esc(manualError)}</div>` : '';
+    const login = `/scorer/login?next=${encodeURIComponent(location.pathname + location.search)}`;
+    const err = manualError ? `<div class="notice error">${esc(manualError)}${manualNeedsLogin
+        ? ` <a href="${esc(login)}" target="_blank" rel="noopener">Sign in to score →</a>` : ''}</div>` : '';
     const scoreboard = `<div class="card score-card">
         <table class="score-table">${playerRowHTML(m, 1, true)}${playerRowHTML(m, 2, true)}</table>
     </div>`;

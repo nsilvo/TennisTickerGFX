@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Officials · Admin</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/ui.css') }}">
+    <style>
+        .code-card { display: flex; gap: 24px; align-items: center; flex-wrap: wrap; }
+        .code-card .code { font-family: var(--mono); font-size: 2rem; font-weight: 650; letter-spacing: 0.12em; }
+        #qr { background: #fff; padding: 10px; border-radius: 8px; width: 152px; height: 152px; }
+        .official-name { font-weight: 600; }
+        .actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+        .assign-form { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+        .assign-form .ui-input, .assign-form .ui-select { width: auto; padding: 5px 8px; font-size: 0.84rem; }
+        .assign-form .ui-input.court { width: 110px; }
+        .assign-form .ui-input.match { width: 110px; }
+        .role-form .ui-select { padding: 5px 8px; font-size: 0.84rem; width: auto; }
+        .live-head { display: flex; align-items: center; gap: 10px; }
+        .refresh { color: var(--text-faint); font-size: 0.8rem; }
+    </style>
+</head>
+<body>
+<header class="ui-topbar">
+    <span class="ui-brand">Scores<small>Admin</small></span>
+    <nav class="ui-nav">
+        <a href="/admin">Settings</a>
+        <a href="/admin/officials" class="active">Officials</a>
+        <a href="/players">Players</a>
+        <a href="/schedule">Schedule</a>
+        <a href="/config">Config</a>
+    </nav>
+    <span class="ui-spacer"></span>
+    <a class="ui-btn ghost sm" href="/">Dashboard</a>
+    <form method="post" action="/admin/logout" class="ui-inline"><button class="ui-btn sm" type="submit">Log out</button></form>
+</header>
+
+<main class="ui-page">
+    <div class="ui-page-head">
+        <div>
+            <h1>Officials</h1>
+            <p>Umpires and scorers who can score matches in the umpire app and on the scoring pages.</p>
+        </div>
+    </div>
+
+    {% if message %}<div class="ui-notice success">{{ message }}</div>{% endif %}
+    {% if error %}<div class="ui-notice danger">{{ error }}</div>{% endif %}
+
+    {% if new_code %}
+    <section class="ui-card" style="border-color: rgba(59,130,246,0.5)">
+        <div class="ui-card-head"><h2>Enrolment code for {{ new_code.name }}</h2>
+            <span class="ui-badge accent">Valid {{ new_code.hours }} h · use once</span></div>
+        <div class="code-card">
+            <div id="qr" data-url="{{ new_code.url }}"></div>
+            <div>
+                <div class="ui-label">Username</div>
+                <div class="ui-mono" style="margin-bottom:10px">{{ new_code.username }}</div>
+                <div class="ui-label">Code</div>
+                <div class="code">{{ new_code.code }}</div>
+                <p class="ui-hint" style="max-width:460px">Scan the QR code with the umpire's phone, or open
+                    <a href="{{ new_code.url }}" class="ui-mono">{{ new_code.url }}</a>, then choose a 6-digit PIN.
+                    This code is shown only once.</p>
+                <button class="ui-btn sm" type="button" id="copy-code" data-copy="{{ new_code.username }} · {{ new_code.code }} · {{ new_code.url }}">Copy details</button>
+            </div>
+        </div>
+    </section>
+    {% endif %}
+
+    <section class="ui-card">
+        <div class="ui-card-head">
+            <div class="live-head"><h2>Live scorers</h2><span class="refresh" id="live-time">Updated {{ live.time }}</span></div>
+        </div>
+        <div class="ui-table-wrap">
+            <table class="ui-table">
+                <thead><tr><th>Court</th><th>Match</th><th>Score</th><th>Scored by</th><th>Since</th><th>Last heard</th><th></th></tr></thead>
+                <tbody id="leases"></tbody>
+            </table>
+        </div>
+        <details class="ui-details" style="margin-top:14px">
+            <summary>Signed-in devices (<span id="device-count">{{ live.devices|length }}</span>)</summary>
+            <div class="ui-table-wrap">
+                <table class="ui-table">
+                    <thead><tr><th>Official</th><th>Device</th><th>App</th><th>Battery</th><th>Network</th><th>Queue</th><th>Last seen</th><th></th></tr></thead>
+                    <tbody id="devices"></tbody>
+                </table>
+            </div>
+        </details>
+    </section>
+
+    <div class="ui-grid cols-2" style="grid-template-columns: minmax(280px, 360px) 1fr;">
+        <section class="ui-card" style="align-self:start">
+            <h2>Add an official</h2>
+            <p class="ui-card-sub">They get a one-time code to set their PIN on a phone or browser.</p>
+            <form method="post" action="/admin/officials/create">
+                <div class="ui-field"><label for="name">Full name</label>
+                    <input class="ui-input" id="name" name="name" required placeholder="Alex Morgan"></div>
+                <div class="ui-field"><label for="username">Username</label>
+                    <input class="ui-input" id="username" name="username" required placeholder="alex.morgan"
+                           autocapitalize="none" pattern="[A-Za-z0-9._\-]+"></div>
+                <div class="ui-field"><label for="role">Role</label>
+                    <select class="ui-select" id="role" name="role">
+                        {% for r in roles %}<option value="{{ r }}">{{ role_labels[r] }}</option>{% endfor %}
+                    </select></div>
+                <button class="ui-btn primary block" type="submit">Add official</button>
+            </form>
+        </section>
+
+        <section class="ui-card">
+            <div class="ui-card-head"><h2>All officials</h2><span class="ui-faint">{{ officials|length }} total</span></div>
+            {% if not officials %}
+            <div class="ui-empty">No officials yet. Add the first one on the left.</div>
+            {% else %}
+            <div class="ui-table-wrap">
+            <table class="ui-table">
+                <thead><tr><th>Official</th><th>Role</th><th>Assigned (today: {{ today }})</th><th></th></tr></thead>
+                <tbody>
+                {% for o in officials %}
+                <tr>
+                    <td style="min-width:170px">
+                        <div class="official-name">{{ o.name }}</div>
+                        <div class="ui-faint ui-mono">{{ o.username }}</div>
+                        <div style="margin-top:6px">
+                            {% if o.state == 'Active' %}<span class="ui-badge success"><span class="ui-dot"></span>Active</span>
+                            {% elif o.state == 'Disabled' %}<span class="ui-badge">Disabled</span>
+                            {% elif o.locked %}<span class="ui-badge danger">Locked</span>
+                            {% else %}<span class="ui-badge warning">{{ o.state }}</span>{% endif %}
+                        </div>
+                        <div class="ui-faint" style="margin-top:4px">Last seen {{ o.last_seen_ago }}</div>
+                    </td>
+                    <td>
+                        <form method="post" action="/admin/officials/{{ o.id }}/update" class="role-form">
+                            <input type="hidden" name="name" value="{{ o.name }}">
+                            <select class="ui-select" name="role" onchange="this.form.submit()">
+                                {% for r in roles %}<option value="{{ r }}" {{ 'selected' if r == o.role }}>{{ r|capitalize }}</option>{% endfor %}
+                            </select>
+                        </form>
+                    </td>
+                    <td style="min-width:260px">
+                        {% if o.role != 'umpire' %}
+                        <span class="ui-faint">Can score any match</span>
+                        {% endif %}
+                        <div>
+                        {% for a in o.assignments %}
+                            <span class="ui-chip">
+                                {% if a.court %}Court {{ a.court }}{% endif %}{% if a.matchid %}Match {{ a.matchid }}{% endif %}
+                                <span class="ui-faint">· {{ a.day or 'every day' }}</span>
+                                <form method="post" action="/admin/assignments/{{ a.id }}/delete" class="ui-inline">
+                                    <button type="submit" title="Remove">×</button></form>
+                            </span>
+                        {% endfor %}
+                        </div>
+                        {% if o.role == 'umpire' %}
+                        <form method="post" action="/admin/officials/{{ o.id }}/assign" class="assign-form">
+                            <input class="ui-input court" name="court" list="courts" placeholder="Court">
+                            <input class="ui-input match" name="matchid" placeholder="or match id">
+                            <select class="ui-select" name="day">
+                                <option value="{{ today }}">Today</option>
+                                <option value="">Every day</option>
+                            </select>
+                            <button class="ui-btn sm" type="submit">Assign</button>
+                        </form>
+                        {% endif %}
+                    </td>
+                    <td>
+                        <div class="actions">
+                            <form method="post" action="/admin/officials/{{ o.id }}/code" class="ui-inline">
+                                <button class="ui-btn sm" type="submit" title="Issue a code to set a new PIN">{{ 'New code' if o.pin_hash else 'Show new code' }}</button></form>
+                            {% if o.locked %}
+                            <form method="post" action="/admin/officials/{{ o.id }}/unlock" class="ui-inline">
+                                <button class="ui-btn sm" type="submit">Unlock</button></form>
+                            {% endif %}
+                            {% if not o.active %}
+                            <form method="post" action="/admin/officials/{{ o.id }}/enable" class="ui-inline">
+                                <button class="ui-btn sm" type="submit">Enable</button></form>
+                            {% endif %}
+                            <details class="ui-menu">
+                                <summary class="ui-btn sm">More</summary>
+                                <div>
+                                    {% if o.active %}
+                                    <form method="post" action="/admin/officials/{{ o.id }}/signout">
+                                        <button class="ui-btn sm" type="submit">Sign out all devices</button></form>
+                                    <form method="post" action="/admin/officials/{{ o.id }}/disable">
+                                        <button class="ui-btn sm" type="submit">Disable account</button></form>
+                                    {% endif %}
+                                    <form method="post" action="/admin/officials/{{ o.id }}/delete"
+                                          onsubmit="return confirm('Delete {{ o.name }}? Their scoring history stays in the audit log.')">
+                                        <button class="ui-btn sm danger" type="submit">Delete</button></form>
+                                </div>
+                            </details>
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+            </div>
+            {% endif %}
+            <datalist id="courts">{% for c in courts %}<option value="{{ c }}">{% endfor %}</datalist>
+        </section>
+    </div>
+
+    <section class="ui-card">
+        <h2>How it works</h2>
+        <ul class="ui-muted" style="margin:8px 0 0; padding-left:18px">
+            <li><strong>Umpires</strong> only see and score the courts or matches assigned to them (for today, or every day).
+                <strong>Scorers</strong> (courtside and commentary) and <strong>referees</strong> can score any match.</li>
+            <li>One device scores a match at a time. Another device can ask to take over; referees and admins can take over at once,
+                or free a match here if a phone has died.</li>
+            <li>Five wrong PINs lock the account for 15 minutes. A new code lets someone set a new PIN; their old PIN keeps
+                working until they use it.</li>
+            <li>Every scoring action is logged with the official, device and time.</li>
+        </ul>
+    </section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const qr = document.getElementById('qr');
+if (qr && window.QRCode) new QRCode(qr, { text: qr.dataset.url, width: 132, height: 132, correctLevel: QRCode.CorrectLevel.M });
+const copyBtn = document.getElementById('copy-code');
+if (copyBtn) copyBtn.addEventListener('click', () => {
+    navigator.clipboard.writeText(copyBtn.dataset.copy).then(() => { copyBtn.textContent = 'Copied'; });
+});
+
+function renderLive(live){
+    document.getElementById('live-time').textContent = `Updated ${live.time}`;
+    const leases = live.leases.map(l => `<tr>
+        <td>${esc(l.court) || '<span class="ui-faint">—</span>'}</td>
+        <td>${esc(l.match)}<div class="ui-faint ui-mono">${esc(l.matchid)}</div></td>
+        <td class="ui-mono">${esc(l.score)}</td>
+        <td>${esc(l.holder_name)}${l.takeover ? `<div><span class="ui-badge warning">${esc(l.takeover)} asked to take over</span></div>` : ''}</td>
+        <td class="ui-muted">${esc(l.since)}</td>
+        <td>${l.quiet ? `<span class="ui-badge warning">${esc(l.renewed)}</span>` : `<span class="ui-muted">${esc(l.renewed)}</span>`}</td>
+        <td><form method="post" action="/admin/leases/${encodeURIComponent(l.matchid)}/release" class="ui-inline"
+              onsubmit="return confirm('Free this match so another device can score it?')">
+              <button class="ui-btn sm" type="submit">Free match</button></form></td>
+    </tr>`).join('');
+    document.getElementById('leases').innerHTML = leases ||
+        '<tr><td colspan="7" class="ui-empty">Nobody is scoring a match right now.</td></tr>';
+    const devices = live.devices.map(d => `<tr>
+        <td>${esc(d.official)}</td>
+        <td>${d.kind === 'web' ? 'Browser' : esc(d.platform || 'App')}<div class="ui-faint">${esc(d.name)}</div></td>
+        <td class="ui-mono">${esc(d.app_version) || '<span class="ui-faint">—</span>'}</td>
+        <td>${d.battery != null ? `${esc(d.battery)}%${d.charging ? ' ⚡' : ''}` : '<span class="ui-faint">—</span>'}</td>
+        <td>${esc(d.signal) || '<span class="ui-faint">—</span>'}</td>
+        <td class="num">${d.queue != null ? esc(d.queue) : '<span class="ui-faint">—</span>'}</td>
+        <td>${d.online ? '<span class="ui-badge success"><span class="ui-dot"></span>Online</span>' : `<span class="ui-muted">${esc(d.last_seen)}</span>`}</td>
+        <td><form method="post" action="/admin/devices/${encodeURIComponent(d.id)}/revoke" class="ui-inline"
+              onsubmit="return confirm('Sign this device out?')"><button class="ui-btn sm ghost" type="submit">Sign out</button></form></td>
+    </tr>`).join('');
+    document.getElementById('devices').innerHTML = devices ||
+        '<tr><td colspan="8" class="ui-empty">No devices signed in.</td></tr>';
+    document.getElementById('device-count').textContent = live.devices.length;
+}
+renderLive({{ live|tojson }});
+setInterval(() => {
+    if (document.visibilityState !== 'visible') return;
+    fetch('/admin/officials/live.json').then(r => r.ok ? r.json() : null).then(j => { if (j) renderLive(j); }).catch(() => {});
+}, 10000);
+</script>
+</body>
+</html>

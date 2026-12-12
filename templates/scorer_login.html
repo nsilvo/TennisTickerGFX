@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#0f1115">
+    <title>Sign in · Scoring</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/ui.css') }}">
+</head>
+<body>
+<main class="ui-auth">
+    <div class="ui-card">
+        <h1>Scoring sign-in</h1>
+        <p class="lead">For umpires and scorers.</p>
+
+        {% if signed_in %}
+        <div class="ui-notice success">Signed in as <strong>{{ signed_in.name }}</strong>
+            <span class="ui-muted">· {{ signed_in.role|capitalize }}</span></div>
+        <a class="ui-btn primary block" href="{{ next_url }}">Continue</a>
+        <form method="post" action="/scorer/logout" style="margin-top:10px">
+            <input type="hidden" name="next" value="{{ next_url }}">
+            <button class="ui-btn ghost block" type="submit">Sign out</button>
+        </form>
+        {% else %}
+        <nav class="ui-segment">
+            <a href="?mode=login&next={{ next_url|urlencode }}" class="{{ 'on' if mode != 'enrol' else '' }}">Sign in</a>
+            <a href="?mode=enrol&next={{ next_url|urlencode }}" class="{{ 'on' if mode == 'enrol' else '' }}">First time</a>
+        </nav>
+
+        {% if error %}<div class="ui-notice danger">{{ error }}</div>{% endif %}
+
+        {% set pin_pattern = '[0-9]{' ~ pin_length ~ '}' %}
+        {% if mode == 'enrol' %}
+        <form method="post" autocomplete="off">
+            <input type="hidden" name="mode" value="enrol">
+            <input type="hidden" name="next" value="{{ next_url }}">
+            <div class="ui-field">
+                <label for="code">Enrolment code</label>
+                <input id="code" name="code" class="ui-input lg code" value="{{ code }}" required placeholder="XXXX-XXXX"
+                       maxlength="12" autocapitalize="characters" {{ '' if code else 'autofocus' }}>
+            </div>
+            <div class="ui-field">
+                <label for="pin">Choose a {{ pin_length }}-digit PIN</label>
+                <input id="pin" name="pin" class="ui-input lg pin" type="password" inputmode="numeric"
+                       pattern="{{ pin_pattern }}" maxlength="{{ pin_length }}" required autocomplete="new-password"
+                       {{ 'autofocus' if code else '' }}>
+            </div>
+            <div class="ui-field">
+                <label for="pin2">Confirm PIN</label>
+                <input id="pin2" name="pin2" class="ui-input lg pin" type="password" inputmode="numeric"
+                       pattern="{{ pin_pattern }}" maxlength="{{ pin_length }}" required autocomplete="new-password">
+            </div>
+            <button class="ui-btn primary block" type="submit">Set PIN and sign in</button>
+        </form>
+        <p class="ui-hint">The code comes from the tournament admin. Setting a new PIN signs out any other
+            device that used your old one.</p>
+        {% else %}
+        <form method="post">
+            <input type="hidden" name="mode" value="login">
+            <input type="hidden" name="next" value="{{ next_url }}">
+            <div class="ui-field">
+                <label for="username">Username</label>
+                <input id="username" name="username" class="ui-input lg" value="{{ username }}" required
+                       autocapitalize="none" autocorrect="off" autocomplete="username" {{ '' if username else 'autofocus' }}>
+            </div>
+            <div class="ui-field">
+                <label for="pin">PIN</label>
+                <input id="pin" name="pin" class="ui-input lg pin" type="password" inputmode="numeric"
+                       pattern="{{ pin_pattern }}" maxlength="{{ pin_length }}" required autocomplete="current-password"
+                       {{ 'autofocus' if username else '' }}>
+            </div>
+            <button class="ui-btn primary block" type="submit">Sign in</button>
+        </form>
+        <p class="ui-hint">No PIN yet, or forgotten it? Ask the admin for an enrolment code, then choose
+            <em>First time</em>.</p>
+        {% endif %}
+        {% endif %}
+        <p class="ui-hint" style="margin-bottom:0"><a href="{{ next_url }}">← Back</a></p>
+    </div>
+</main>
+</body>
+</html>

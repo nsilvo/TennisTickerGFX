@@ -228,6 +228,7 @@ select, input[type=number] {
         <span class="timer" id="timer"></span>
         <button type="button" class="btn small" id="fs-btn" data-act="fullscreen">⛶ Full screen</button>
         <button type="button" class="btn small" id="install-btn" data-act="install">📲 Install app</button>
+        <a href="/scorer/login" class="btn small" id="who-btn">👤 Sign in</a>
         <a href="/" class="btn small" id="home-btn">Dashboard</a>
     </div>
     <div id="notice"></div>
@@ -488,6 +489,7 @@ async function loadMatch(){
         if (!resp.ok){ notice(esc(j.error || 'Match not found.') + ' <a href="/score">Pick another match</a>'); return; }
         followMatchId(j);
         data = j;
+        showWho(j.signed_in);
         render();
     } catch(e){ notice('Could not reach the server - check the connection.'); }
 }
@@ -653,6 +655,7 @@ function renderScoring(){
 }
 
 function feedNotice(st, done){
+    if (leaseNotice()) return;
     if (data.feed_newer) notice(`📡 TennisTicker has updated the score since your last action, so the feed's score is on air.
         Your next point carries on from it. <button class="btn small" type="button" data-act="resync">Sync now</button>
         <button class="btn small" type="button" data-act="lock-on">Ignore feed for this match</button>`, 'info');
@@ -777,9 +780,21 @@ function act(action, extra){
                 body: JSON.stringify({ action, ...(extra || {}) })
             });
             const j = await resp.json();
+            if (resp.status === 401){
+                showWho(null);
+                notice(`${esc(j.error || 'Sign in to score.')} <a class="btn small" href="${esc(loginUrl())}">Sign in</a>`);
+                return;
+            }
+            if (resp.status === 423){
+                const ref = whoAmI && ['referee', 'admin'].includes(whoAmI.role);
+                notice(`${esc(j.error)} <button type="button" class="btn small" data-act="takeover">Ask to take over</button>`
+                    + (ref ? ` <button type="button" class="btn small" data-act="force-takeover">Take over now</button>` : ''));
+                return;
+            }
             if (!resp.ok){ notice(esc(j.error || 'That did not work.')); return; }
             followMatchId(j);
             data = j; loadedAt = Date.now();
+            if (j.signed_in) showWho(j.signed_in);
             render();
         } catch(e){ notice('Could not reach the server - the last action may not have been saved. Check the connection.'); }
     });
@@ -826,6 +841,9 @@ document.addEventListener('click', e => {
     else if (a === 'resync') act('resync');
     else if (a === 'complete') act('complete');
     else if (a === 'arm') arm(b.dataset.arm);
+    else if (a === 'takeover') act('lease', { takeover: true });
+    else if (a === 'force-takeover') act('lease', { force: true });
+    else if (a === 'hand-over') act('release');
     else if (a === 'stop-armed'){ openSheet(); arm('stop'); }
 });
 
@@ -853,6 +871,43 @@ socket.on('live_updates', d => {
     if (key !== live_updates_key){ live_updates_key = key; loadMatch(); }
 });
 let live_updates_key = '';
+
+// ====================================================================
+// Sign-in and the one-device-per-match scoring lease
+// ====================================================================
+let whoAmI = null;
+function loginUrl(){ return `/scorer/login?next=${encodeURIComponent(location.pathname + location.search)}`; }
+function showWho(who){
+    whoAmI = who || null;
+    const b = $('who-btn');
+    b.href = loginUrl();
+    b.textContent = who ? `👤 ${who.name}` : '👤 Sign in';
+    b.title = who ? `Signed in as ${who.name} (${who.role}) - tap to sign out` : 'Sign in to score';
+}
+// Shows a lease message when there is one (returns true), so it wins over the other notices
+function leaseNotice(){
+    const l = data && data.lease;
+    if (l && l.mine && l.takeover_requested_by){
+        notice(`${esc(l.takeover_requested_by)} has asked to take over scoring this match.
+            <button type="button" class="btn small" data-act="hand-over">Hand over</button>`, 'info');
+        return true;
+    }
+    if (l && l.held && l.mine === false && data.active){
+        notice(`${esc(l.holder_name || 'Another device')} is scoring this match - this page shows their score.
+            <button type="button" class="btn small" data-act="takeover">Ask to take over</button>`, 'info');
+        return true;
+    }
+    return false;
+}
+fetch('/scorer/me').then(r => r.json()).then(j => showWho(j.signed_in)).catch(() => {});
+// Keep this device as the match's scorer while the page is open (e.g. through a changeover)
+setInterval(() => {
+    if (!MATCH_ID || !data || !data.active || !whoAmI || document.visibilityState !== 'visible') return;
+    if (!data.lease || !data.lease.mine) return;
+    fetch(`/api/v1/manual/${encodeURIComponent(MATCH_ID)}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'lease' })
+    }).then(r => r.ok ? r.json() : null).then(j => { if (j){ data.lease = j.lease; if (data.active) render(); } }).catch(() => {});
+}, 30000);
 
 if (MATCH_ID) loadMatch(); else loadPicker();
 </script>

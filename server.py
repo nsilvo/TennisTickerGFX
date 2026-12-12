@@ -13,6 +13,7 @@ monkey.patch_all()
 import xml.etree.ElementTree as ET
 import sqlite3
 import os
+import hashlib
 import hmac
 import secrets
 from functools import wraps
@@ -36,6 +37,7 @@ import schedule
 from flask_socketio import SocketIO, emit, join_room
 
 import manual_scoring
+import officials
 
 # --- Configuration ---
 XML_BASE_URL = "https://scores.tennisticker.de/scoreboard/livescores.aspx?"
@@ -1469,6 +1471,7 @@ def continuous_scraper_loop():
     global manager
     manager = XMLCacheManager(DB_NAME)
     load_persisted_settings(manager)
+    get_officials()   # create the officials tables at startup
     print("\n--- Scraper Loop Starting ---")
 
     # Schedule archiving and cleanup at midnight
@@ -2738,6 +2741,186 @@ def admin_scrape_interval():
     return redirect(url_for("admin_page"))
 
 
+# ====================================================================
+# Admin: officials (umpires / scorers), assignments, devices, live scorers
+# ====================================================================
+def _ago(ts):
+    if not ts:
+        return "never"
+    secs = int(time.time() - ts)
+    if secs < 60:
+        return f"{secs}s ago"
+    if secs < 3600:
+        return f"{secs // 60} min ago"
+    if secs < 86400:
+        return f"{secs // 3600} h ago"
+    return datetime.fromtimestamp(ts).strftime('%d %b %H:%M')
+
+
+def _enrol_url(code):
+    scheme = request.headers.get('X-Forwarded-Proto') or request.scheme
+    return f"{scheme}://{request.host}{url_for('scorer_login', code=code, mode='enrol')}"
+
+
+def officials_live_view():
+    """Leases (who is scoring what) and recent devices, for the admin page and its auto-refresh."""
+    store = get_officials()
+    matches = {str(m.get('matchid')): m for m in manager.get_latest_data(all_tournaments=True)} if manager else {}
+    now = int(time.time())
+    leases = []
+    for l in store.list_leases():
+        m = matches.get(str(l['matchid'])) or {}
+        leases.append({
+            "matchid": l['matchid'], "court": m.get('court') or '',
+            "match": f"{m.get('player1') or '?'} v {m.get('player2') or '?'}" if m else l['matchid'],
+            "score": match_score_line(m) if m else '', "holder_name": l.get('holder_name') or '',
+            "since": _ago(l.get('acquired_at')), "renewed": _ago(l.get('renewed_at')),
+            "quiet": now - (l.get('renewed_at') or 0) > 60,
+            "takeover": l.get('takeover_name') or '',
+        })
+    devices = []
+    for d in store.list_devices():
+        st = d.get('status') or {}
+        devices.append({
+            "id": d['id'], "official": d.get('official_name') or d.get('username') or '?', "kind": d.get('kind'),
+            "platform": d.get('platform') or '', "name": d.get('name') or '', "app_version": d.get('app_version') or '',
+            "last_seen": _ago(d.get('last_seen')), "online": now - (d.get('last_seen') or 0) < 90,
+            "battery": st.get('battery'), "charging": st.get('charging'), "signal": st.get('signal') or st.get('network') or '',
+            "queue": st.get('queue'), "ip": d.get('last_ip') or '',
+        })
+    return {"leases": leases, "devices": devices, "time": datetime.now().strftime('%H:%M:%S')}
+
+
+@app.route('/admin/officials', methods=['GET'])
+@admin_required
+def admin_officials():
+    if manager is None:
+        return "Server is starting - reload in a moment.", 503
+    store = get_officials()
+    assignments = {}
+    for a in store.list_assignments():
+        assignments.setdefault(a['official_id'], []).append(a)
+    rows = []
+    for o in store.list_officials():
+        locked = (o.get('locked_until') or 0) > time.time()
+        state = ("Disabled" if not o.get('active') else "Locked (wrong PINs)" if locked
+                 else "Waiting for enrolment" if not o.get('pin_hash') else "Active")
+        rows.append({**o, "state": state, "locked": locked, "last_seen_ago": _ago(o.get('last_seen')),
+                     "assignments": assignments.get(o['id'], []),
+                     "enrol_pending": bool(o.get('enrol_hash')) and (o.get('enrol_expires') or 0) > time.time()})
+    courts = sorted({str(m.get('court') or '').strip() for m in manager.get_latest_data() if m.get('court')},
+                    key=lambda c: (len(c), c))
+    new_code = session.pop('officials_new_code', None)
+    response = make_response(render_template(
+        'admin_officials.html', officials=rows, roles=officials.ROLES, role_labels=officials.ROLE_LABELS,
+        courts=courts, today=officials.today(), live=officials_live_view(), new_code=new_code,
+        message=session.pop('admin_flash', None), error=session.pop('admin_flash_error', None)))
+    response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
+    return response
+
+
+@app.route('/admin/officials/live.json', methods=['GET'])
+@admin_required
+def admin_officials_live():
+    return jsonify(officials_live_view())
+
+
+def _officials_redirect(message=None, error=None):
+    if message:
+        session['admin_flash'] = message
+    if error:
+        session['admin_flash_error'] = error
+    return redirect(url_for('admin_officials'))
+
+
+def _flash_code(off, code):
+    session['officials_new_code'] = {"name": off['name'], "username": off['username'], "code": code,
+                                     "url": _enrol_url(code), "hours": officials.ENROL_TTL // 3600}
+
+
+@app.route('/admin/officials/create', methods=['POST'])
+@admin_required
+def admin_officials_create():
+    store = get_officials()
+    try:
+        official_id, code = store.create_official(request.form.get('name'), request.form.get('username'),
+                                                  request.form.get('role'))
+    except ValueError as e:
+        return _officials_redirect(error=str(e))
+    off = store.get_official(official_id)
+    _flash_code(off, code)
+    return _officials_redirect(f"Added {off['name']}. Give them the enrolment code below to set their PIN.")
+
+
+@app.route('/admin/officials/<official_id>/<op>', methods=['POST'])
+@admin_required
+def admin_officials_op(official_id, op):
+    store = get_officials()
+    off = store.get_official(official_id)
+    if off is None:
+        return _officials_redirect(error="That official no longer exists.")
+    try:
+        if op == 'code':
+            _flash_code(off, store.new_enrolment_code(official_id))
+            return _officials_redirect(f"New enrolment code for {off['name']}. Their current PIN keeps working "
+                                       "until they use it.")
+        if op == 'update':
+            store.update_official(official_id, name=request.form.get('name') or off['name'],
+                                  role=request.form.get('role') or off['role'])
+            return _officials_redirect(f"Saved {request.form.get('name') or off['name']}.")
+        if op == 'disable':
+            store.update_official(official_id, active=0)
+            return _officials_redirect(f"Disabled {off['name']} and signed out their devices.")
+        if op == 'enable':
+            store.update_official(official_id, active=1)
+            return _officials_redirect(f"Enabled {off['name']}.")
+        if op == 'unlock':
+            store.unlock_official(official_id)
+            return _officials_redirect(f"Unlocked {off['name']}.")
+        if op == 'signout':
+            store.revoke_official_devices(official_id)
+            return _officials_redirect(f"Signed out every device of {off['name']}.")
+        if op == 'delete':
+            store.delete_official(official_id)
+            return _officials_redirect(f"Deleted {off['name']}. Their scoring history stays in the audit log.")
+        if op == 'assign':
+            store.add_assignment(official_id, day=request.form.get('day'), court=request.form.get('court'),
+                                 matchid=request.form.get('matchid'))
+            return _officials_redirect(f"Assigned {off['name']}.")
+    except ValueError as e:
+        return _officials_redirect(error=str(e))
+    return _officials_redirect(error="Unknown action.")
+
+
+@app.route('/admin/assignments/<assignment_id>/delete', methods=['POST'])
+@admin_required
+def admin_assignment_delete(assignment_id):
+    get_officials().remove_assignment(assignment_id)
+    return _officials_redirect("Assignment removed.")
+
+
+@app.route('/admin/devices/<device_id>/revoke', methods=['POST'])
+@admin_required
+def admin_device_revoke(device_id):
+    get_officials().revoke_device(device_id)
+    return _officials_redirect("Device signed out. It needs the official's PIN to sign in again.")
+
+
+@app.route('/admin/leases/<path:match_id>/release', methods=['POST'])
+@admin_required
+def admin_lease_release(match_id):
+    get_officials().release_lease(match_id)
+    return _officials_redirect(f"Freed match {match_id} - any signed-in scorer can pick it up now.")
+
+
+@app.route('/admin/officials/<official_id>/events.json', methods=['GET'])
+@admin_required
+def admin_official_events(official_id):
+    """Audit: a match's scoring log (?match=) - who did what, from which device."""
+    match_id = request.args.get('match') or ''
+    return jsonify({"events": get_officials().list_events(match_id, 0, 2000) if match_id else []})
+
+
 @app.route('/api/v1/scores', methods=['GET'])
 @app.route('/api/v1/scores/court/<court_number>', methods=['GET'])
 def get_all_scores(court_number=None):
@@ -2921,13 +3104,121 @@ def get_match_tt_stats(match_id):
 manual_score_lock = Lock()  # serialises read-modify-write of a match's scoring state
 
 
-def manual_score_response(match_id):
+# ====================================================================
+# Officials: umpire / scorer sign-in, permissions and scoring leases
+# ====================================================================
+_officials_store = None
+_officials_init_lock = Lock()
+auth_limiter = officials.RateLimiter(limit=10, window=300)   # sign-in attempts per IP per 5 min
+LEASE_FREE_ACTIONS = ('lease',)                              # renew the lease without scoring
+REFEREE_ROLES = ('admin', 'referee')
+
+
+def get_officials():
+    """The officials store (created once the DB manager exists), or None before that."""
+    global _officials_store
+    if _officials_store is None and manager is not None:
+        with _officials_init_lock:
+            if _officials_store is None:
+                _officials_store = officials.OfficialsStore(manager)
+    return _officials_store
+
+
+def client_ip():
+    """Caller's IP. Behind nginx the last X-Forwarded-For entry is the one nginx added."""
+    remote = request.remote_addr or ''
+    forwarded = [p.strip() for p in request.headers.get('X-Forwarded-For', '').split(',') if p.strip()]
+    if forwarded and (remote.startswith(('127.', '10.', '172.', '192.168.')) or remote in ('::1', '')):
+        return forwarded[-1]
+    return remote
+
+
+def _official_actor(off, dev, source, ip):
+    return {"source": source, "role": off.get("role") or "umpire", "official_id": off["id"],
+            "name": off.get("name") or off.get("username") or "Official", "username": off.get("username"),
+            "holder": dev["id"], "device": dev, "ip": ip}
+
+
+def current_actor():
+    """
+    Who is making this request: an app (Bearer access token), a signed-in official's browser,
+    or the admin session. None when nobody is signed in. A bad/expired Bearer token raises
+    officials.AuthError so the app knows to refresh.
+    """
+    store = get_officials()
+    ip = client_ip()
+    auth = request.headers.get('Authorization', '')
+    if auth[:7].lower() == 'bearer ':
+        if store is None:
+            raise officials.AuthError("Server is starting - try again.", 503, "starting")
+        off, dev = store.authenticate_access(auth[7:].strip(), ip)
+        return _official_actor(off, dev, 'app', ip)
+    if session.get('official_device') and store is not None:
+        try:
+            off, dev = store.authenticate_web(session['official_device'], ip)
+            return _official_actor(off, dev, 'web', ip)
+        except officials.AuthError:
+            session.pop('official_device', None)
+    if session.get('admin_authenticated'):
+        holder = session.get('admin_holder')
+        if not holder:
+            holder = session['admin_holder'] = 'admin-' + secrets.token_hex(6)
+        return {"source": "admin", "role": "admin", "official_id": "", "name": "Admin", "username": "",
+                "holder": holder, "device": None, "ip": ip}
+    return None
+
+
+def _court_key(court):
+    c = str(court or '').strip().lower()
+    return c[6:].strip() if c.startswith('court ') else c
+
+
+def actor_can_score(actor, match_id, feed_match):
+    """(allowed, reason). Umpires only score matches/courts assigned to them for today."""
+    if actor['role'] in ('admin', 'referee', 'scorer'):
+        return True, ''
+    store = get_officials()
+    court = str((feed_match or {}).get('court') or '').strip()
+    ids = {str(match_id), str((feed_match or {}).get('matchid') or '')}
+    for a in store.assignments_today(actor['official_id']):
+        if a.get('matchid') and a['matchid'] in ids:
+            return True, ''
+        if a.get('court') and court and _court_key(a['court']) == _court_key(court):
+            return True, ''
+    where = f"court {court}" if court and not court.lower().startswith('court') else (court or "this match")
+    return False, f"You are not assigned to {where} today - ask the referee or admin."
+
+
+def lease_view(lease, actor=None):
+    """Public view of a match's scoring lease for the scoring UIs."""
+    if not lease:
+        return {"held": False}
+    now = int(time.time())
+    mine = bool(actor and lease.get('holder') == actor.get('holder'))
+    view = {"held": True, "mine": mine, "holder_name": lease.get('holder_name') or '',
+            "since": lease.get('acquired_at'), "expires_in": max(0, (lease.get('expires_at') or 0) - now)}
+    if lease.get('takeover_holder'):
+        view["takeover_requested_by"] = lease.get('takeover_name') or 'another device'
+        view["takeover_is_me"] = bool(actor and lease.get('takeover_holder') == actor.get('holder'))
+    return view
+
+
+def actor_view(actor):
+    if not actor:
+        return None
+    return {"name": actor['name'], "role": actor['role'], "source": actor['source'],
+            "username": actor.get('username') or ''}
+
+
+def manual_score_response(match_id, actor=None):
     state = manager.manual_scores.get(str(match_id))
     match = next((m for m in manager.get_latest_data(all_tournaments=True)
                   if str(m.get('matchid')) == str(match_id)), None)
     if match is None:
         match = manager.get_feed_match(match_id)
     bios = manager.get_all_player_bios()
+    store = get_officials()
+    lease = store.get_lease(match_id) if store else None
     return {
         "status": "success",
         "matchid": str(match_id),
@@ -2939,42 +3230,35 @@ def manual_score_response(match_id):
         "feed_newer": manager.feed_is_newer(match_id),
         "feed_lock": bool(state and state.get("feed_lock")),
         "match": match,
+        # Scoring sign-in and the one-device-per-match lease (holder names only for signed-in users)
+        "signed_in": actor_view(actor),
+        "lease": lease_view(lease, actor) if actor else {"held": bool(lease)},
     }
 
 
-@app.route('/api/v1/manual/<match_id>', methods=['GET', 'POST'])
-def api_manual_score(match_id):
-    """
-    GET: current manual scoring state. POST JSON {"action": ...}:
-      start   {from_feed, preset, rules, server: 1|2, status: warmup|live}  begin scoring this match
-      point   {side: 1|2, kind}       award a point; kind: normal, winner, forced_error, unforced_error
-      game    {side: 1|2}             award the game (game-by-game scoring, no point detail)
-      ace                             point to the server
-      fault                           1st serve fault -> 2nd serve; on 2nd serve = double fault
-      penalty {side: 1|2}             point penalty awarded to side
-      undo                            step back one action
-      server  {side: 1|2}             set who is serving
-      games   {side: 1|2, delta: ±1}  correct the current set's games
-      rules   {preset | rules}        change format
-      status  {status: warmup|live|suspended}
-      end     {side: 1|2, reason: retired|walkover|default}  finish early; side = winner
-      lock    {locked: true|false}    keep this score on air even when the feed changes
-      complete                        mark a finished match complete (until then its result stays on air)
-      resync                          carry on from the feed's current score
-      stop                            hand the match back to the feed
-    Whichever source changed the score most recently is shown (unless locked); scoring
-    while the feed is ahead first catches up from the feed's score, keeping the stats log.
-    """
-    if manager is None:
-        return jsonify({"error": "Cache manager not initialized."}), 503
+def state_hash(state):
+    """Short fingerprint of the score, so an app can confirm it agrees with the server."""
+    if not state:
+        return ""
+    core = {k: state.get(k) for k in ("sets", "games", "points", "server", "serve", "winner", "status", "deuces")}
+    return hashlib.sha256(json.dumps(core, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def resolve_scoring_match_id(match_id):
+    """A staged match that TennisTicker now carries is scored under the TennisTicker id."""
     match_id = str(match_id)
-    # A staged match that TennisTicker now carries is scored under the TennisTicker id
     if match_id.startswith(STAGED_PREFIX) and manager.get_feed_match(match_id) is None:
         match_id = staged_match_alias(match_id) or match_id
-    if request.method == 'GET':
-        return jsonify(manual_score_response(match_id))
+    return match_id
 
-    body = request.get_json(silent=True) or {}
+
+def apply_manual_action(match_id, body, actor, event_key=None, client_seq=None, client_at=''):
+    """
+    Apply one scoring action for a signed-in actor (shared by the web pages and the umpire app).
+    Checks permission, the one-device lease and a confirmed result, applies the action, logs it.
+    Returns (payload, http_status).
+    """
+    store = get_officials()
     action = str(body.get('action') or '').lower()
     try:
         side = int(body.get('side') or 0)
@@ -2986,13 +3270,44 @@ def api_manual_score(match_id):
         state = manager.manual_scores.get(match_id)
         feed_match = manager.get_feed_match(match_id)   # the feed's own row, no manual overlay
         if feed_match is None:
-            return jsonify({"error": f"Match {match_id} is not in the feed."}), 404
+            return {"error": f"Match {match_id} is not in the feed.", "code": "no_match"}, 404
+
+        allowed, reason = actor_can_score(actor, match_id, feed_match)
+        if not allowed:
+            return {"error": reason, "code": "not_assigned"}, 403
+
+        if action == 'release':
+            # Hand the match to whoever asked to take over (the score itself is unchanged)
+            store.release_lease(match_id, actor['holder'])
+            return {**manual_score_response(match_id, actor), "hash": state_hash(state)}, 200
+
+        force = bool(body.get('force')) and actor['role'] in REFEREE_ROLES
+        ok, lease = store.claim_lease(match_id, actor['holder'], actor['name'], actor['official_id'], force=force)
+        if not ok:
+            if body.get('takeover'):
+                lease = store.request_takeover(match_id, actor['holder'], actor['name'])
+            return {"error": f"{lease.get('holder_name') or 'Another device'} is scoring this match. "
+                             + ("Takeover requested - they can hand it over, or it frees up if their device "
+                                "goes quiet for 2 minutes." if body.get('takeover') else
+                                "Ask them to hand it over" + (", or force a takeover." if actor['role'] in REFEREE_ROLES
+                                                              else ", or ask the referee.")),
+                    "code": "leased", "lease": lease_view(lease, actor)}, 423
+        if action in LEASE_FREE_ACTIONS:
+            return {**manual_score_response(match_id, actor), "hash": state_hash(state)}, 200
+
+        if (state is not None and state.get("confirmed") and action not in ('stop',)
+                and actor['role'] not in REFEREE_ROLES):
+            return {"error": "This result has been signed off. Only the referee can change it now.",
+                    "code": "confirmed"}, 409
 
         if action == 'stop':
             if state is not None:
                 manager.save_manual_score(match_id, state, active=False)
-                manager.broadcast_matches([match_id])
-            return jsonify(manual_score_response(match_id))
+            store.release_lease(match_id, actor['holder'])
+            store.record_event(match_id, event_key or f"web-{secrets.token_hex(8)}", actor, action, body, "ok",
+                               client_seq, client_at)
+            manager.broadcast_matches([match_id])
+            return manual_score_response(match_id, actor), 200
 
         if action == 'start':
             if state is None:
@@ -3008,7 +3323,8 @@ def api_manual_score(match_id):
                 state["feed_lock"] = bool(body.get('lock'))
                 state["preset"] = body.get('preset') if body.get('preset') in manual_scoring.PRESETS else ''
         elif state is None:
-            return jsonify({"error": "Manual scoring is not active for this match - start it first."}), 409
+            return {"error": "Manual scoring is not active for this match - start it first.",
+                    "code": "not_started"}, 409
         else:
             if action == 'resync' or (action in scoring_actions and manager.feed_is_newer(match_id)):
                 # TennisTicker has moved on since the last manual action: carry on from its score
@@ -3047,15 +3363,397 @@ def api_manual_score(match_id):
             elif action == 'complete':
                 manual_scoring.confirm_result(state)
             elif action != 'resync':
-                return jsonify({"error": f"Unknown action '{action}'."}), 400
+                return {"error": f"Unknown action '{action}'.", "code": "bad_action"}, 400
 
         state["updated_at"] = time.time()
+        state["scored_by"] = actor['name']
         manager.save_manual_score(match_id, state, active=True)
         if action in ('start', 'undo', 'resync', 'end') + scoring_actions:
             manager.record_history(manual_scoring.apply_to_match(feed_match, state, MAX_SETS))
+        srv_seq = store.record_event(match_id, event_key or f"web-{secrets.token_hex(8)}", actor, action, body,
+                                     "ok", client_seq, client_at)
 
     manager.broadcast_matches([match_id])
-    return jsonify(manual_score_response(match_id))
+    return {**manual_score_response(match_id, actor), "hash": state_hash(state), "srv_seq": srv_seq}, 200
+
+
+def _auth_error_response(err):
+    return jsonify({"error": err.message, "code": err.code}), err.status
+
+
+@app.route('/api/v1/manual/<match_id>', methods=['GET', 'POST'])
+def api_manual_score(match_id):
+    """
+    GET: current manual scoring state (public). POST JSON {"action": ...} (signed-in officials or admin):
+      start   {from_feed, preset, rules, server: 1|2, status: warmup|live}  begin scoring this match
+      point   {side: 1|2, kind}       award a point; kind: normal, winner, forced_error, unforced_error
+      game    {side: 1|2}             award the game (game-by-game scoring, no point detail)
+      ace                             point to the server
+      fault                           1st serve fault -> 2nd serve; on 2nd serve = double fault
+      penalty {side: 1|2}             point penalty awarded to side
+      undo                            step back one action
+      server  {side: 1|2}             set who is serving
+      games   {side: 1|2, delta: ±1}  correct the current set's games
+      rules   {preset | rules}        change format
+      status  {status: warmup|live|suspended}
+      end     {side: 1|2, reason: retired|walkover|default}  finish early; side = winner
+      lock    {locked: true|false}    keep this score on air even when the feed changes
+      complete                        mark a finished match complete (until then its result stays on air)
+      resync                          carry on from the feed's current score
+      stop                            hand the match back to the feed
+      lease                           keep this device as the match's scorer (no score change)
+      release                         hand the match to another device (no score change)
+    Any action may add {"takeover": true} to ask the current scorer for the match, or
+    {"force": true} (referee/admin) to take it over at once.
+    Whichever source changed the score most recently is shown (unless locked); scoring
+    while the feed is ahead first catches up from the feed's score, keeping the stats log.
+    """
+    if manager is None:
+        return jsonify({"error": "Cache manager not initialized."}), 503
+    match_id = resolve_scoring_match_id(match_id)
+    try:
+        actor = current_actor()
+    except officials.AuthError as err:
+        return _auth_error_response(err)
+    if request.method == 'GET':
+        return jsonify(manual_score_response(match_id, actor))
+    if actor is None:
+        return jsonify({"error": "Sign in to score this match.", "code": "sign_in",
+                        "login_url": url_for('scorer_login', next=_referer_path())}), 401
+    payload, status = apply_manual_action(match_id, request.get_json(silent=True) or {}, actor)
+    return jsonify(payload), status
+
+
+# ====================================================================
+# Browser sign-in for scorers (/score and the commentary Score tab)
+# ====================================================================
+def _referer_path():
+    """Path + query of the page that made this request (to come back to after signing in)."""
+    ref = urlparse(request.headers.get('Referer') or '')
+    if ref.netloc and ref.netloc != request.host:
+        return '/score'
+    return (ref.path or '/score') + (f"?{ref.query}" if ref.query else '')
+
+
+def _safe_next(target):
+    target = str(target or '')
+    return target if target.startswith('/') and not target.startswith('//') and '\\' not in target else '/score'
+
+
+@app.route('/scorer/login', methods=['GET', 'POST'])
+def scorer_login():
+    """PIN sign-in for umpires/scorers in a browser; first time with the admin's enrolment code."""
+    store = get_officials()
+    next_url = _safe_next(request.values.get('next'))
+    error = None
+    mode = request.values.get('mode') or ('enrol' if request.values.get('code') else 'login')
+    if request.method == 'POST':
+        if store is None:
+            error = "The server is still starting - try again in a moment."
+        elif not auth_limiter.allow(f"web:{client_ip()}"):
+            error = "Too many sign-in attempts from this connection - wait a few minutes."
+        else:
+            try:
+                if mode == 'enrol':
+                    if request.form.get('pin') != request.form.get('pin2'):
+                        raise officials.AuthError("The two PINs don't match.", 400)
+                    off = store.enrol(request.form.get('code'), request.form.get('pin'))
+                else:
+                    off = store.verify_pin(request.form.get('username'), request.form.get('pin'))
+                ua = request.headers.get('User-Agent', '')
+                device_id, _ = store.create_device(off['id'], 'web', {"name": ua[:80], "platform": "web"},
+                                                   client_ip())
+                session.permanent = True
+                session['official_device'] = device_id
+                return redirect(next_url)
+            except officials.AuthError as err:
+                error = err.message
+    actor = None
+    try:
+        actor = current_actor()
+    except officials.AuthError:
+        pass
+    return render_template('scorer_login.html', error=error, mode=mode, next_url=next_url,
+                           code=request.values.get('code', ''), username=request.values.get('username', ''),
+                           signed_in=actor_view(actor) if actor and actor['source'] == 'web' else None,
+                           pin_length=officials.PIN_LENGTH)
+
+
+@app.route('/scorer/me', methods=['GET'])
+def scorer_me():
+    """Who this browser is signed in as (for the scoring pages' header)."""
+    try:
+        actor = current_actor()
+    except officials.AuthError:
+        actor = None
+    return jsonify({"signed_in": actor_view(actor), "login_url": url_for('scorer_login', next=_referer_path())})
+
+
+@app.route('/scorer/logout', methods=['POST'])
+def scorer_logout():
+    store = get_officials()
+    device_id = session.pop('official_device', None)
+    if store and device_id:
+        store.revoke_device(device_id)
+    return redirect(url_for('scorer_login', next=_safe_next(request.form.get('next'))))
+
+
+# ====================================================================
+# Umpire app API (v2): token sign-in, assigned matches, leases, event sync
+# ====================================================================
+def _app_device_info(body):
+    info = body.get('device') if isinstance(body.get('device'), dict) else {}
+    return {"name": str(info.get('name') or '')[:80], "platform": str(info.get('platform') or '')[:40],
+            "app_version": str(info.get('app_version') or '')[:40]}
+
+
+def _sign_in_payload(off, device_id, tokens):
+    store = get_officials()
+    return {"status": "success", "device_id": device_id, **tokens,
+            "official": {"id": off['id'], "name": off['name'], "username": off['username'], "role": off['role']},
+            "assignments": store.assignments_today(off['id']), "server_time": time.time()}
+
+
+def umpire_auth(f):
+    """Require a valid app access token; passes the actor as the first argument."""
+    @wraps(f)
+    def wrapper(*args, **kwargs):
+        if manager is None:
+            return jsonify({"error": "Server is starting - try again.", "code": "starting"}), 503
+        auth = request.headers.get('Authorization', '')
+        if auth[:7].lower() != 'bearer ':
+            return jsonify({"error": "Sign in required.", "code": "no_token"}), 401
+        try:
+            actor = current_actor()
+        except officials.AuthError as err:
+            return _auth_error_response(err)
+        return f(actor, *args, **kwargs)
+    return wrapper
+
+
+def _rate_limited():
+    if auth_limiter.allow(f"app:{client_ip()}"):
+        return None
+    return jsonify({"error": "Too many sign-in attempts - wait a few minutes.", "code": "rate_limited"}), 429
+
+
+@app.route('/api/v2/umpire/auth/enrol', methods=['POST'])
+def umpire_enrol():
+    """{code, pin, device: {name, platform, app_version}} -> tokens. Sets the official's PIN."""
+    if manager is None:
+        return jsonify({"error": "Server is starting - try again.", "code": "starting"}), 503
+    limited = _rate_limited()
+    if limited:
+        return limited
+    body = request.get_json(silent=True) or {}
+    try:
+        off = get_officials().enrol(body.get('code'), body.get('pin'))
+    except officials.AuthError as err:
+        return _auth_error_response(err)
+    device_id, tokens = get_officials().create_device(off['id'], 'app', _app_device_info(body), client_ip())
+    return jsonify(_sign_in_payload(off, device_id, tokens))
+
+
+@app.route('/api/v2/umpire/auth/login', methods=['POST'])
+def umpire_login():
+    """{username, pin, device} -> tokens (a new device for an official who already has a PIN)."""
+    if manager is None:
+        return jsonify({"error": "Server is starting - try again.", "code": "starting"}), 503
+    limited = _rate_limited()
+    if limited:
+        return limited
+    body = request.get_json(silent=True) or {}
+    try:
+        off = get_officials().verify_pin(body.get('username'), body.get('pin'))
+    except officials.AuthError as err:
+        return _auth_error_response(err)
+    device_id, tokens = get_officials().create_device(off['id'], 'app', _app_device_info(body), client_ip())
+    return jsonify(_sign_in_payload(off, device_id, tokens))
+
+
+@app.route('/api/v2/umpire/auth/token', methods=['POST'])
+def umpire_refresh():
+    """{refresh_token} -> new access + refresh tokens (the old refresh token stops working)."""
+    if manager is None:
+        return jsonify({"error": "Server is starting - try again.", "code": "starting"}), 503
+    body = request.get_json(silent=True) or {}
+    try:
+        device_id, off, tokens = get_officials().refresh(body.get('refresh_token'), client_ip())
+    except officials.AuthError as err:
+        return _auth_error_response(err)
+    return jsonify(_sign_in_payload(off, device_id, tokens))
+
+
+@app.route('/api/v2/umpire/auth/logout', methods=['POST'])
+@umpire_auth
+def umpire_logout(actor):
+    get_officials().revoke_device(actor['holder'])
+    return jsonify({"status": "success"})
+
+
+@app.route('/api/v2/umpire/me', methods=['GET'])
+@umpire_auth
+def umpire_me(actor):
+    store = get_officials()
+    return jsonify({"status": "success", "official": actor_view(actor), "device_id": actor['holder'],
+                    "assignments": store.assignments_today(actor['official_id']), "server_time": time.time()})
+
+
+def _sport_of(match):
+    return 'padel' if 'padel' in f"{match.get('tname') or ''} {match.get('matchname') or ''}".lower() else 'tennis'
+
+
+def _umpire_match_card(m, actor, leases):
+    mid = str(m.get('matchid'))
+    allowed, reason = actor_can_score(actor, mid, m)
+    lease = leases.get(mid)
+    state = manager.manual_scores.get(mid)
+    return {
+        "matchid": mid, "court": m.get('court') or '', "matchname": m.get('matchname') or '',
+        "tname": m.get('tname') or '', "sport": _sport_of(m),
+        "player1": m.get('player1_full') or m.get('player1') or '', "player2": m.get('player2_full') or m.get('player2') or '',
+        "status": m.get('matchstatus') or '', "schedtime": m.get('schedtime') or '', "is_plan": bool(m.get('is_plan')),
+        "score": match_score_line(m), "game1": m.get('game1') or '', "game2": m.get('game2') or '',
+        "winner": m.get('winner') or '', "scoring_active": state is not None,
+        "confirmed": bool(state and state.get('confirmed')),
+        "can_score": allowed, "reason": reason, "lease": lease_view(lease, actor),
+    }
+
+
+@app.route('/api/v2/umpire/matches', methods=['GET'])
+@umpire_auth
+def umpire_matches(actor):
+    """Matches for the match picker; ?court= filters, ?mine=1 only matches this official may score."""
+    store = get_officials()
+    leases = {str(l['matchid']): l for l in store.list_leases()}
+    court = _court_key(request.args.get('court'))
+    mine = request.args.get('mine') in ('1', 'true', 'yes')
+    cards = []
+    for m in manager.get_latest_data():
+        if court and _court_key(m.get('court')) != court:
+            continue
+        card = _umpire_match_card(m, actor, leases)
+        if mine and not card['can_score']:
+            continue
+        cards.append(card)
+    return jsonify({"status": "success", "matches": cards, "server_time": time.time()})
+
+
+@app.route('/api/v2/umpire/matches/<match_id>', methods=['GET'])
+@umpire_auth
+def umpire_match(actor, match_id):
+    match_id = resolve_scoring_match_id(match_id)
+    if manager.get_feed_match(match_id) is None:
+        return jsonify({"error": f"Match {match_id} is not in the feed.", "code": "no_match"}), 404
+    payload = manual_score_response(match_id, actor)
+    allowed, reason = actor_can_score(actor, match_id, manager.get_feed_match(match_id))
+    payload.update({"can_score": allowed, "reason": reason, "sport": _sport_of(payload.get('match') or {}),
+                    "hash": state_hash(manager.manual_scores.get(match_id)), "server_time": time.time(),
+                    "last_seq": get_officials().last_seq(match_id)})
+    return jsonify(payload)
+
+
+@app.route('/api/v2/umpire/matches/<match_id>/lease', methods=['POST', 'DELETE'])
+@umpire_auth
+def umpire_lease(actor, match_id):
+    """POST {takeover?, force?}: take/renew the scoring lease. DELETE: hand the match back."""
+    match_id = resolve_scoring_match_id(match_id)
+    store = get_officials()
+    if request.method == 'DELETE':
+        if actor['role'] in REFEREE_ROLES and request.args.get('force') in ('1', 'true'):
+            store.release_lease(match_id)
+        else:
+            store.release_lease(match_id, actor['holder'])
+        return jsonify({"status": "success", "lease": lease_view(store.get_lease(match_id), actor)})
+    body = request.get_json(silent=True) or {}
+    payload, status = apply_manual_action(match_id, {**body, "action": "lease"}, actor)
+    return jsonify(payload), status
+
+
+UMPIRE_EVENT_ACTIONS = ('start', 'point', 'game', 'ace', 'fault', 'penalty', 'undo', 'server', 'games', 'rules',
+                        'status', 'end', 'lock', 'complete', 'resync', 'stop')
+MAX_EVENTS_PER_BATCH = 200
+
+
+@app.route('/api/v2/umpire/matches/<match_id>/events', methods=['GET', 'POST'])
+@umpire_auth
+def umpire_events(actor, match_id):
+    """
+    POST {events: [{id, seq, type, data, at}], status: {battery, signal, queue, app_version}}
+      Applies events in order. Each id is applied once (retries are safe). Stops at the first
+      rejected event; later ones come back as "not_applied" so the app can show why and resend.
+      Returns {accepted, duplicates, rejected, not_applied, state, hash, lease}.
+    GET ?after=<srv_seq>: the match's event log after that point (catch-up / takeover).
+    """
+    match_id = resolve_scoring_match_id(match_id)
+    store = get_officials()
+    if request.method == 'GET':
+        try:
+            after = int(request.args.get('after') or 0)
+        except ValueError:
+            after = 0
+        events = store.list_events(match_id, after)
+        return jsonify({"status": "success", "events": events,
+                        "last_seq": events[-1]['srv_seq'] if events else after})
+
+    body = request.get_json(silent=True) or {}
+    events = body.get('events') if isinstance(body.get('events'), list) else []
+    if len(events) > MAX_EVENTS_PER_BATCH:
+        return jsonify({"error": f"At most {MAX_EVENTS_PER_BATCH} events per request.", "code": "too_many"}), 413
+    if isinstance(body.get('status'), dict):
+        store.update_device_status(actor['holder'], body['status'])
+
+    accepted, duplicates, rejected, not_applied = [], [], [], []
+    last_payload, last_status = None, 200
+    for ev in events:
+        ev = ev if isinstance(ev, dict) else {}
+        client_id = str(ev.get('id') or '').strip()[:64]
+        if rejected:
+            not_applied.append(client_id)
+            continue
+        action = str(ev.get('type') or '').lower()
+        if not client_id or action not in UMPIRE_EVENT_ACTIONS:
+            rejected.append({"id": client_id, "error": "Each event needs an id and a known type.",
+                             "code": "bad_event"})
+            continue
+        event_key = f"{actor['holder']}:{client_id}"
+        if store.event_seen(event_key):
+            duplicates.append(client_id)
+            continue
+        data = ev.get('data') if isinstance(ev.get('data'), dict) else {}
+        try:
+            client_seq = int(ev.get('seq')) if ev.get('seq') is not None else None
+        except (TypeError, ValueError):
+            client_seq = None
+        payload, status = apply_manual_action(match_id, {**data, "action": action}, actor, event_key=event_key,
+                                              client_seq=client_seq, client_at=ev.get('at') or '')
+        if status == 200:
+            accepted.append(client_id)
+            last_payload = payload
+        else:
+            rejected.append({"id": client_id, "error": payload.get('error'), "code": payload.get('code'),
+                             "lease": payload.get('lease')})
+            last_status = status
+
+    if not events:
+        # An empty batch is a heartbeat: keep the lease while the umpire is between points
+        last_payload, last_status = apply_manual_action(match_id, {"action": "lease"}, actor)
+        if last_status != 200:
+            return jsonify(last_payload), last_status
+    if last_payload is None:
+        last_payload = {**manual_score_response(match_id, actor),
+                        "hash": state_hash(manager.manual_scores.get(match_id))}
+    return jsonify({**last_payload, "accepted": accepted, "duplicates": duplicates, "rejected": rejected,
+                    "not_applied": not_applied, "server_time": time.time()}), \
+        (200 if not rejected or accepted or duplicates else last_status)
+
+
+@app.route('/api/v2/umpire/presets', methods=['GET'])
+@umpire_auth
+def umpire_presets(actor):
+    return jsonify({k: {"label": v["label"], "rules": manual_scoring.rules_for_preset(k),
+                        "sport": "padel" if k.startswith("padel") else "tennis"}
+                    for k, v in manual_scoring.PRESETS.items()})
 
 
 @app.route('/api/v1/manual/presets', methods=['GET'])
@@ -6103,7 +6801,10 @@ def handle_subscribe_all(_data=None):
 
 @socketio.on('test_update_request')
 def handle_test_update(data):
-    """Responds to the test button click by sending a dummy live update to all clients."""
+    """Responds to the test button click by sending a dummy live update to all clients (admin only)."""
+    if not session.get('admin_authenticated'):
+        print(f"Ignored test_update_request from {request.sid}: not signed in as admin.")
+        return
     print(f"[{datetime.now().strftime('%H:%M:%S')}] Received test update request from client. Emitting test update.")
 
     # Construct a simple, distinct test message to confirm the path works
