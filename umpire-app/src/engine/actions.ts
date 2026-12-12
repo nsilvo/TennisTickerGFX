@@ -9,7 +9,7 @@ import * as S from './scoring';
 
 export type EventType =
   | 'start' | 'point' | 'game' | 'ace' | 'fault' | 'penalty' | 'undo' | 'server' | 'games'
-  | 'rules' | 'status' | 'end' | 'lock' | 'complete';
+  | 'rules' | 'status' | 'end' | 'lock' | 'complete' | 'doubles';
 
 export interface EventData {
   side?: number;
@@ -45,6 +45,7 @@ export function applyEvent(state: S.State | null, type: EventType, data: EventDa
     if (data.status === 'warmup' || data.status === 'live') st.status = data.status;
     st.feed_lock = Boolean(data.lock);
     st.preset = preset;
+    if (data.doubles && typeof data.doubles === 'object' && !Array.isArray(data.doubles)) S.initDoubles(st, data.doubles);
     return st;
   }
   if (!state) throw new Error('not_started');
@@ -55,7 +56,8 @@ export function applyEvent(state: S.State | null, type: EventType, data: EventDa
     case 'fault': S.fault(state); break;
     case 'penalty': S.penalty(state, side); break;
     case 'undo': S.undo(state); break;
-    case 'server': S.setServer(state, side); break;
+    case 'server': S.setServer(state, side, data.player); break;
+    case 'doubles': S.setDoubles(state, data.order, data.recv); break;
     case 'games': S.adjustGames(state, side, deltaSign(data.delta)); break;
     case 'rules': {
       const preset = data.preset && S.PRESETS[data.preset] ? data.preset : '';

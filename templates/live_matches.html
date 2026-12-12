@@ -478,6 +478,13 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
             white-space: nowrap;
         }
 
+        .status-suspended {
+            border-color: #d97706;
+            color: #d97706;
+            background: rgba(217,119,6,0.12);
+            font-weight: 700;
+        }
+
         .status-live {
             border-color: var(--success-color);
             color: var(--success-color);
@@ -1122,10 +1129,11 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
         const game1 = match.game1 ?? '';
         const game2 = match.game2 ?? '';
 
+        const suspended = !isPlanned && statusUpper.includes('SUSPEND');
         const statusLabel = isPlanned
             ? 'UPCOMING'
-            : (statusUpper.includes('WARMUP') ? 'WARM-UP' : 'LIVE');
-        const statusClass = isPlanned ? 'status-planned' : 'status-live';
+            : suspended ? 'SUSPENDED' : (statusUpper.includes('WARMUP') ? 'WARM-UP' : 'LIVE');
+        const statusClass = isPlanned ? 'status-planned' : suspended ? 'status-suspended' : 'status-live';
 
         const matchName = match.matchname || 'Match';
 
@@ -1263,7 +1271,8 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
             const hasSched = (match.schedtime || '').trim() !== '';
 
             const isCompleted = statusUpper.includes('COMPLETED') || statusUpper.includes('FINISHED');
-            const isLive = !isCompleted && (statusUpper.includes('IN PROGRESS') || statusUpper.includes('TEST') || statusUpper.includes('WARMUP'));
+            // A suspended match is still in play: it stays with the live matches, marked as suspended
+            const isLive = !isCompleted && (statusUpper.includes('IN PROGRESS') || statusUpper.includes('TEST') || statusUpper.includes('WARMUP') || statusUpper.includes('SUSPEND'));
             const isPlanned = !isCompleted && !isLive && (isPlanFlag || hasSched || statusUpper.includes('UPCOMING'));
 
             if (isCompleted) {

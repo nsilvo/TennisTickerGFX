@@ -37,7 +37,17 @@ export interface LogEntry {
   set: number;
   ts: number;
   gw?: number;    // game won by (non-tiebreak)
+  sp?: number;    // doubles: server's player index (0/1) in their side
+  rp?: number;    // doubles: receiver's player index (0/1) in their side
 }
+
+/**
+ * Doubles: order[s] is the player (0 or 1) of side s+1 who serves that side's next service
+ * game (the current server for the serving side); recv[s] the player who receives in the
+ * deuce court this set.
+ */
+export interface Doubles { order: [number, number]; recv: [number, number] }
+export interface DoublesView { server: [number, number]; receiver: [number, number]; order: [number, number]; recv: [number, number] }
 
 export interface State {
   rules: Rules;
@@ -58,6 +68,7 @@ export interface State {
   history: Snapshot[];
   preset?: string;
   feed_lock?: boolean;
+  dbl: Doubles | null;
   [extra: string]: unknown;
 }
 
@@ -141,6 +152,7 @@ export function ensure(state: State): State {
   if (!('ended_at' in s)) s.ended_at = 0;
   if (!('log' in s)) s.log = [];
   if (!('history' in s)) s.history = [];
+  if (!('dbl' in s)) s.dbl = null;
   return state;
 }
 
@@ -214,6 +226,42 @@ function tiebreakServer(state: State) {
   const first = state.tb_first_server || state.server;
   return Math.floor((played + 1) / 2) % 2 === 0 ? first : 3 - first;
 }
+/** The serve goes to `newServer`; in doubles the side that was serving brings in its other player next time. */
+function passServe(state: State, newServer: number) {
+  const old = state.server;
+  if (newServer !== old && state.dbl) state.dbl.order[old - 1] = 1 - state.dbl.order[old - 1];
+  state.server = newServer;
+}
+const validPair = (v: unknown): v is [number, number] =>
+  Array.isArray(v) && v.length === 2 && v.every(x => x === 0 || x === 1);
+
+/** Make a new match doubles (no undo step). */
+export function initDoubles(state: State, data: unknown): State {
+  const d = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
+  state.dbl = { order: validPair(d.order) ? [d.order[0], d.order[1]] : [0, 0],
+                recv: validPair(d.recv) ? [d.recv[0], d.recv[1]] : [0, 0] };
+  return state;
+}
+/** Doubles serving order / receiving positions, chosen at the start of a set or corrected. */
+export function setDoubles(state: State, order: unknown, recv: unknown): State {
+  ensure(state);
+  if (!state.dbl || !(validPair(order) || validPair(recv))) return state;
+  snapshot(state);
+  if (validPair(order)) state.dbl.order = [order[0], order[1]];
+  if (validPair(recv)) state.dbl.recv = [recv[0], recv[1]];
+  return state;
+}
+/** Doubles: who serves and who receives the next point, as [side, player]; null for singles. */
+export function doublesView(state: State): DoublesView | null {
+  const d = ensure(state).dbl;
+  if (!d) return null;
+  const srv = state.server, rcv = 3 - srv;
+  const deuceCourt = (state.points[0] + state.points[1]) % 2 === 0;
+  const first = d.recv[rcv - 1];
+  return { server: [srv, d.order[srv - 1]], receiver: [rcv, deuceCourt ? first : 1 - first],
+           order: [d.order[0], d.order[1]], recv: [d.recv[0], d.recv[1]] };
+}
+
 function gamePointForReceiver(state: State) {
   if (inTiebreak(state)) return false;
   const receiver = 3 - state.server;
@@ -242,10 +290,10 @@ function award(state: State, side: Side): number {
         games[me] += 1;
         completeSet(state, games[0], games[1], Math.min(pts[0], pts[1]));
       }
-      state.server = nextServer;
+      passServe(state, nextServer);
       return side;
     }
-    state.server = tiebreakServer(state);
+    passServe(state, tiebreakServer(state));
     return 0;
   }
   const deciding = Boolean(decidingPoint(state));
@@ -267,7 +315,7 @@ function winGame(state: State, me: number) {
   state.games[me] += 1;
   state.points = [0, 0];
   state.deuces = 0;
-  state.server = 3 - state.server;
+  passServe(state, 3 - state.server);
   const g = state.games;
   if (g[me] >= r.games && g[me] - g[opp] >= 2) completeSet(state, g[0], g[1], null);
 }
@@ -288,6 +336,11 @@ export function point(state: State, side: number, kind: string = 'normal'): Stat
     bp: gamePointForReceiver(state), tb: inTiebreak(state),
     set: state.sets.length + 1, ts: Math.floor(now()),
   };
+  if (state.dbl) {
+    const v = doublesView(state)!;
+    entry.sp = v.server[1];
+    entry.rp = v.receiver[1];
+  }
   const gameWonBy = award(state, side as Side);
   if (gameWonBy && !entry.tb) entry.gw = gameWonBy;
   state.serve = 1;
@@ -322,7 +375,7 @@ export function awardGame(state: State, side: number): State {
     const nextServer = 3 - (state.tb_first_server || state.server);
     state.tb_first_server = 0;
     completeSet(state, games[0], games[1], null);
-    state.server = nextServer;
+    passServe(state, nextServer);
   } else {
     winGame(state, me);
   }
@@ -347,8 +400,21 @@ export function undo(state: State): State {
   }
   return state;
 }
-export function setServer(state: State, side: number): State {
+/** Change the serving side, or in doubles also which player of it serves. Points played stand. */
+export function setServer(state: State, side: number, player?: unknown): State {
   ensure(state);
+  const d = state.dbl;
+  if (d && (player === 0 || player === 1) && (side === 1 || side === 2)
+      && (side !== state.server || d.order[side - 1] !== player)) {
+    snapshot(state);
+    if (side !== state.server) {
+      state.server = side;
+      state.serve = 1;
+      if (inTiebreak(state) && !(state.points[0] + state.points[1])) state.tb_first_server = 0;
+    }
+    state.dbl!.order[side - 1] = player;
+    return state;
+  }
   if ((side === 1 || side === 2) && side !== state.server) {
     snapshot(state);
     state.server = side;
@@ -496,6 +562,30 @@ export function stats(state: State): Record<1 | 2, SideStats> {
   }
   return out;
 }
+export interface PlayerServeStats {
+  serve_points: number; serve_points_won: number; aces: number; double_faults: number;
+  service_games: number; service_games_won: number;
+}
+/** Doubles: serving stats per player, {side: [player0, player1]}; null for singles. */
+export function playerStats(state: State): Record<1 | 2, PlayerServeStats[]> | null {
+  if (!ensure(state).dbl) return null;
+  const out = {} as Record<1 | 2, PlayerServeStats[]>;
+  for (const s of [1, 2] as const) {
+    out[s] = [0, 1].map(p => {
+      const served = state.log.filter(e => e.srv === s && e.sp === p && e.t !== 'penalty');
+      return {
+        serve_points: served.length,
+        serve_points_won: served.filter(e => e.w === s).length,
+        aces: served.filter(e => e.t === 'ace').length,
+        double_faults: served.filter(e => e.t === 'double_fault').length,
+        service_games: served.filter(e => e.gw).length,
+        service_games_won: served.filter(e => e.gw === s).length,
+      };
+    });
+  }
+  return out;
+}
+
 function longestRun(log: LogEntry[], side: number) {
   let best = 0, run = 0;
   for (const e of log) { run = e.w === side ? run + 1 : 0; best = Math.max(best, run); }

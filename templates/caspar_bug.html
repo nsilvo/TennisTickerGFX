@@ -699,8 +699,11 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
             const st = (m.matchstatus || '').toUpperCase();
             const isLive = st.includes('IN PROGRESS') || st.includes('WARMUP') || st.includes('TEST');
             if (bugCourt) {
-                const matchCourt = (String(m.court || '').match(/\d+/) || [null])[0];
-                if (matchCourt !== bugCourt) return;
+                // bugCourt is a full court name ("LTA-IC-6") or just its number ("6")
+                const mc = String(m.court || '').trim().toLowerCase();
+                const sameCourt = mc === bugCourt.toLowerCase()
+                    || (/^\d+$/.test(bugCourt) && (mc.match(/\d+/) || [''])[0] === bugCourt);
+                if (!sameCourt) return;
             }
             if (!isLive) return;
         }

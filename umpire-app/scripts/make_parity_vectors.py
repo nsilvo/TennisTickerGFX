@@ -28,6 +28,8 @@ def apply(state, action, body, padel):
             state["status"] = body["status"]
         state["feed_lock"] = bool(body.get("lock"))
         state["preset"] = body.get("preset") if body.get("preset") in ms.PRESETS else ""
+        if isinstance(body.get("doubles"), dict):
+            ms.init_doubles(state, body["doubles"])
         return state
     {"point": lambda: ms.point(state, side, str(body.get("kind") or "normal")),
      "game": lambda: ms.award_game(state, side),
@@ -35,7 +37,8 @@ def apply(state, action, body, padel):
      "fault": lambda: ms.fault(state),
      "penalty": lambda: ms.penalty(state, side),
      "undo": lambda: ms.undo(state),
-     "server": lambda: ms.set_server(state, side),
+     "server": lambda: ms.set_server(state, side, body.get("player")),
+     "doubles": lambda: ms.set_doubles(state, body.get("order"), body.get("recv")),
      "games": lambda: ms.adjust_games(state, side, 1 if int(body.get("delta") or 1) > 0 else -1),
      "rules": lambda: (ms.set_rules(state, ms.rules_for_preset(body["preset"]) if body.get("preset") in ms.PRESETS
                                     else body.get("rules") or {}),
@@ -50,8 +53,22 @@ def apply(state, action, body, padel):
 KINDS = ["normal"] * 6 + ["winner", "winner", "forced_error", "unforced_error", "unforced_error"]
 
 
+def pair(rng):
+    return [rng.choice([0, 1]), rng.choice([0, 1])]
+
+
 def random_event(rng, state):
     r = rng.random()
+    if state.get("dbl") and not state["winner"]:
+        # New set: the teams may choose a new serving order / receiving positions
+        if not any(state["points"]) and state["games"] == [0, 0] and rng.random() < 0.5:
+            return "doubles", rng.choice([{"order": pair(rng)}, {"recv": pair(rng)}, {"order": pair(rng), "recv": pair(rng)}])
+        if r < 0.01:
+            return "server", {"side": rng.choice([1, 2]), "player": rng.choice([0, 1])}   # wrong-server fix
+        if r < 0.015:
+            return "doubles", {"recv": pair(rng)}
+        if r < 0.017:
+            return "doubles", {"order": [rng.choice([0, 1, 2]), 1]}                     # invalid: ignored
     if state["winner"]:
         return rng.choice([("complete", {}), ("undo", {}), ("point", {"side": 1})])
     if r < 0.55:
@@ -90,21 +107,28 @@ def main():
         presets = [k for k in ms.PRESETS if k.startswith("padel") == padel]
         start = {"preset": rng.choice(presets + [""]), "side": rng.choice([1, 2]), "status": rng.choice(["live", "warmup"]),
                  "lock": True}
+        if padel or rng.random() < 0.35:
+            start["doubles"] = {"order": pair(rng), "recv": pair(rng)}
         if rng.random() < 0.2:
             start["rules"] = {"star_deuces": rng.choice([2, 3]), "tiebreak_points": rng.choice([7, 10])}
         state = apply(None, "start", start, padel)
         events = [{"type": "start", "data": start, "hash": state_hash(state)}]
+        if state.get("dbl"):
+            events[0]["dbl"] = ms.doubles_view(state)
         for _ in range(rng.randint(40, 420)):
             action, body = random_event(rng, state)
             apply(state, action, body, padel)
             ev = {"type": action, "data": body, "hash": state_hash(state)}
+            if state.get("dbl"):
+                ev["dbl"] = ms.doubles_view(state)
             events.append(ev)
         g1, g2 = ms.point_labels(state)
         st = ms.stats(state)
         matches.append({"padel": padel, "events": events, "final": {
             "labels": [g1, g2], "flags": ms.point_flags(state), "change_ends": ms.change_of_ends(state),
             "winner": state["winner"], "rules": state["rules"], "stats": {"1": st[1], "2": st[2]},
-            "deciding": ms.deciding_point(state)}})
+            "deciding": ms.deciding_point(state),
+            "players": {str(k): v for k, v in (ms.player_stats(state) or {}).items()} or None}})
     json.dump(matches, open(out, "w"))
     print(f"{count} matches, {sum(len(m['events']) for m in matches)} events -> {out}")
 

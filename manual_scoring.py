@@ -90,6 +90,10 @@ def ensure(state):
     state.setdefault("ended_at", 0)
     state.setdefault("log", [])            # one entry per point (stats); not part of undo snapshots
     state.setdefault("history", [])
+    # Doubles: None for singles, else {"order": [i1, i2], "recv": [i1, i2]} where order[s] is the
+    # player (0 or 1) of side s+1 who serves that side's next service game (the current server
+    # for the serving side) and recv[s] the player of side s+1 who receives in the deuce court.
+    state.setdefault("dbl", None)
     return state
 
 
@@ -190,6 +194,53 @@ def _tiebreak_server(state):
     return first if ((played + 1) // 2) % 2 == 0 else 3 - first
 
 
+def _pass_serve(state, new_server):
+    """The serve goes to `new_server`. In doubles the side that was serving brings in its other
+    player for its next service game (A1, B1, A2, B2, ... and the same rotation in tiebreaks)."""
+    old = state["server"]
+    if new_server != old and state.get("dbl"):
+        state["dbl"]["order"][old - 1] = 1 - state["dbl"]["order"][old - 1]
+    state["server"] = new_server
+
+
+def _valid_pair(v):
+    return isinstance(v, (list, tuple)) and len(v) == 2 and all(type(x) is int and x in (0, 1) for x in v)
+
+
+def init_doubles(state, data):
+    """Make a new match doubles (no undo step): data {"order": [i1, i2], "recv": [i1, i2]}."""
+    data = data if isinstance(data, dict) else {}
+    state["dbl"] = {"order": list(data["order"]) if _valid_pair(data.get("order")) else [0, 0],
+                    "recv": list(data["recv"]) if _valid_pair(data.get("recv")) else [0, 0]}
+    return state
+
+
+def set_doubles(state, order=None, recv=None):
+    """Doubles serving order / receiving positions, chosen at the start of a set or corrected."""
+    ensure(state)
+    if not state["dbl"] or not (_valid_pair(order) or _valid_pair(recv)):
+        return state
+    _snapshot(state)
+    if _valid_pair(order):
+        state["dbl"]["order"] = list(order)
+    if _valid_pair(recv):
+        state["dbl"]["recv"] = list(recv)
+    return state
+
+
+def doubles_view(state):
+    """Doubles: who serves and who receives the next point, as [side, player], else None."""
+    d = ensure(state)["dbl"]
+    if not d:
+        return None
+    srv = state["server"]
+    rcv = 3 - srv
+    deuce_court = sum(state["points"]) % 2 == 0
+    first = d["recv"][rcv - 1]
+    return {"server": [srv, d["order"][srv - 1]], "receiver": [rcv, first if deuce_court else 1 - first],
+            "order": list(d["order"]), "recv": list(d["recv"])}
+
+
 def _game_point_for_receiver(state):
     """True when the receiver wins the game (a break) by winning the next point."""
     if in_tiebreak(state):
@@ -225,9 +276,9 @@ def _award(state, side, kind, serve_no):
                 games = list(state["games"])
                 games[me] += 1
                 _complete_set(state, games[0], games[1], min(pts))
-            state["server"] = next_server
+            _pass_serve(state, next_server)
             return side
-        state["server"] = _tiebreak_server(state)
+        _pass_serve(state, _tiebreak_server(state))
         return 0
 
     deciding = bool(deciding_point(state))
@@ -248,7 +299,7 @@ def _win_game(state, me):
     state["games"][me] += 1
     state["points"] = [0, 0]
     state["deuces"] = 0
-    state["server"] = 3 - state["server"]
+    _pass_serve(state, 3 - state["server"])
     g = state["games"]
     if g[me] >= r["games"] and g[me] - g[opp] >= 2:
         _complete_set(state, g[0], g[1], None)
@@ -274,6 +325,9 @@ def point(state, side, kind="normal"):
         "bp": _game_point_for_receiver(state), "tb": in_tiebreak(state),
         "set": len(state["sets"]) + 1, "ts": int(time.time()),
     }
+    if state["dbl"]:
+        view = doubles_view(state)
+        entry["sp"], entry["rp"] = view["server"][1], view["receiver"][1]
     game_won_by = _award(state, side, kind, state["serve"])
     if game_won_by and not entry["tb"]:
         entry["gw"] = game_won_by
@@ -320,7 +374,7 @@ def award_game(state, side):
         next_server = 3 - (state["tb_first_server"] or state["server"])
         state["tb_first_server"] = 0
         _complete_set(state, games[0], games[1], None)
-        state["server"] = next_server
+        _pass_serve(state, next_server)
     else:
         _win_game(state, me)
     state["points"] = [0, 0] if not in_match_tiebreak(state) else state["points"]
@@ -348,8 +402,21 @@ def undo(state):
     return state
 
 
-def set_server(state, side):
+def set_server(state, side, player=None):
+    """Change the serving side (singles), or in doubles also which player of that side serves.
+    Points already played stand (wrong-server correction)."""
     ensure(state)
+    d = state["dbl"]
+    if d and player in (0, 1) and type(player) is int and side in (1, 2) \
+            and (side != state["server"] or d["order"][side - 1] != player):
+        _snapshot(state)
+        if side != state["server"]:
+            state["server"] = side
+            state["serve"] = 1
+            if in_tiebreak(state) and not sum(state["points"]):
+                state["tb_first_server"] = 0
+        state["dbl"]["order"][side - 1] = player
+        return state
     if side in (1, 2) and side != state["server"]:
         _snapshot(state)
         state["server"] = side
@@ -497,6 +564,26 @@ def stats(state):
     return out
 
 
+def player_stats(state):
+    """Doubles: serving stats per player, {side: [player0, player1]}; None for singles."""
+    if not ensure(state)["dbl"]:
+        return None
+    out = {}
+    for s in (1, 2):
+        out[s] = []
+        for p in (0, 1):
+            served = [e for e in state["log"] if e["srv"] == s and e.get("sp") == p and e["t"] != "penalty"]
+            out[s].append({
+                "serve_points": len(served),
+                "serve_points_won": sum(1 for e in served if e["w"] == s),
+                "aces": sum(1 for e in served if e["t"] == "ace"),
+                "double_faults": sum(1 for e in served if e["t"] == "double_fault"),
+                "service_games": sum(1 for e in served if e.get("gw")),
+                "service_games_won": sum(1 for e in served if e.get("gw") == s),
+            })
+    return out
+
+
 def _longest_run(log, side):
     best = run = 0
     for e in log:
@@ -573,6 +660,8 @@ def summary(state):
         "change_ends": change_of_ends(state),
         "duration_sec": int(now - state["started_at"]) if state["started_at"] else 0,
         "stats": stats(state),
+        "doubles": doubles_view(state),
+        "player_stats": player_stats(state),
         "recent": state["log"][-12:],
         "can_undo": bool(state["history"]),
     }
@@ -669,4 +758,13 @@ def apply_to_match(match, state, max_sets=11):
     # Finished but not yet marked complete: keeps the court's on-air slot (winner graphics)
     m["awaiting_confirmation"] = awaiting_confirmation(state)
     m["manual_stats"] = stats(state)
+    # Doubles: the individual server and receiver for graphics ("A / B" names split per player)
+    view = doubles_view(state)
+    m["serving_player"] = m["receiving_player"] = ""
+    if view and not state["winner"]:
+        def player_name(side, idx):
+            parts = [p.strip() for p in str(match.get(f"player{side}") or "").split(" / ")]
+            return parts[idx] if idx < len(parts) else ""
+        m["serving_player"] = player_name(*view["server"])
+        m["receiving_player"] = player_name(*view["receiver"])
     return m

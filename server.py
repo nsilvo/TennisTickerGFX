@@ -540,6 +540,7 @@ class XMLCacheManager:
 
         # ...while each overlay box only receives its own match/court delta.
         by_id = {str(m.get('matchid')): m for m in all_latest_data}
+        numbers = set()
         for mid in changed_match_ids:
             m = by_id.get(str(mid))
             if not m:
@@ -551,7 +552,17 @@ class XMLCacheManager:
                 socketio.emit('match_update', payload, to=f"match_{staged_id}")
             court = str(m.get('court') or '').strip()
             if court:
-                socketio.emit('match_update', payload, to=f"court_{court}")
+                socketio.emit('match_update', payload, to=court_room(court))
+                numbers.add(normalize_court_number(court))
+        # Overlays opened with only a court number (?court=6) get the match that number shows,
+        # picked by the same rule as the vMix feed, so they agree with vMix
+        changed = {str(mid) for mid in changed_match_ids}
+        for number in numbers - {""}:
+            pick = pick_court_match([x for x in all_latest_data
+                                     if normalize_court_number(x.get('court')) == number])
+            if pick and str(pick.get('matchid')) in changed:
+                socketio.emit('match_update', {"timestamp": now_str, "match": pick},
+                              to=f"courtnum_{number}")
 
     def get_setting(self, key):
         """Return a persisted setting value, or None if not set."""
@@ -1895,6 +1906,11 @@ def normalize_court_number(court_value):
     """Extract the numeric court token from a raw court label."""
     court_match = re.search(r"(\d+)", str(court_value or ""))
     return court_match.group(1) if court_match else ""
+
+
+def court_room(court):
+    """Socket.IO room for overlays following one court by its full name (case-insensitive)."""
+    return f"court_{str(court or '').strip().lower()}"
 
 
 def resolve_match(matchid=None, court=None, auto_single_live=False, fallback_any=False):
@@ -3579,6 +3595,8 @@ def apply_manual_action(match_id, body, actor, event_key=None, client_seq=None, 
                     state["status"] = body['status']
                 state["feed_lock"] = bool(body.get('lock'))
                 state["preset"] = body.get('preset') if body.get('preset') in manual_scoring.PRESETS else ''
+                if isinstance(body.get('doubles'), dict):
+                    manual_scoring.init_doubles(state, body['doubles'])
         elif state is None:
             return {"error": "Manual scoring is not active for this match - start it first.",
                     "code": "not_started"}, 409
@@ -3586,7 +3604,7 @@ def apply_manual_action(match_id, body, actor, event_key=None, client_seq=None, 
             if action == 'resync' or (action in scoring_actions and manager.feed_is_newer(match_id)):
                 # TennisTicker has moved on since the last manual action: carry on from its score
                 fresh = manual_scoring.state_from_match(feed_match, state["rules"], MAX_SETS)
-                for key in ("log", "started_at", "feed_lock"):
+                for key in ("log", "started_at", "feed_lock", "dbl"):
                     if key in state:
                         fresh[key] = state[key]
                 state = fresh
@@ -3603,7 +3621,9 @@ def apply_manual_action(match_id, body, actor, event_key=None, client_seq=None, 
             elif action == 'undo':
                 manual_scoring.undo(state)
             elif action == 'server':
-                manual_scoring.set_server(state, side)
+                manual_scoring.set_server(state, side, body.get('player'))
+            elif action == 'doubles':
+                manual_scoring.set_doubles(state, body.get('order'), body.get('recv'))
             elif action == 'games':
                 manual_scoring.adjust_games(state, side, 1 if int(body.get('delta') or 1) > 0 else -1)
             elif action == 'rules':
@@ -3649,7 +3669,9 @@ def api_manual_score(match_id):
       fault                           1st serve fault -> 2nd serve; on 2nd serve = double fault
       penalty {side: 1|2}             point penalty awarded to side
       undo                            step back one action
-      server  {side: 1|2}             set who is serving
+      server  {side: 1|2, player?}    set who is serving (doubles: player 0|1 of that side)
+      doubles {order?, recv?}         doubles serving order / deuce-court receivers, [i1, i2]
+                                      (start also takes doubles: {order, recv})
       games   {side: 1|2, delta: ±1}  correct the current set's games
       rules   {preset | rules}        change format
       status  {status: warmup|live|suspended}
@@ -3955,7 +3977,7 @@ def umpire_reset(actor, match_id):
 
 
 UMPIRE_EVENT_ACTIONS = ('start', 'point', 'game', 'ace', 'fault', 'penalty', 'undo', 'server', 'games', 'rules',
-                        'status', 'end', 'lock', 'complete', 'resync', 'stop')
+                        'status', 'end', 'lock', 'complete', 'resync', 'stop', 'doubles')
 MAX_EVENTS_PER_BATCH = 200
 
 
@@ -6922,7 +6944,9 @@ def vmix_flat_row(match, sets_to_include=VMIX_SETS_PER_ROW, bios=None):
     """
     bios = bios or {}
     status = classify_match_status(match)
-    is_live = (status == "LIVE")
+    # A suspended match is still in play: keep its score, games and serve on the graphics
+    # ("status" still says SUSPENDED so templates can show it)
+    is_live = (status == "LIVE") or "SUSPEND" in status
 
     # player2serve: 1 = player 1 serving, 2 = player 2 serving (TennisTicker convention)
     serve = str(match.get("player2serve") or "")
@@ -7109,6 +7133,10 @@ def pick_court_match(ms):
     live = [x for x in ms if classify_match_status(x) == "LIVE"]
     if live:
         return live[0]
+    # A suspended match is still in play (rain, light, medical): it keeps the court
+    suspended = [x for x in ms if "SUSPEND" in str(x.get("matchstatus") or "").upper()]
+    if suspended:
+        return suspended[0]
     # A manually scored match that has finished stays on air (winner graphics) until marked complete
     awaiting = [x for x in ms if x.get("awaiting_confirmation")]
     if awaiting:
@@ -7341,12 +7369,11 @@ def graphics_command(court, graphic, action):
         state[graphic] = (action == "show")
         GRAPHICS_STATE[court] = state
 
-    socketio.emit('graphic_command', {
-        "court": court,
-        "graphic": graphic,
-        "action": action,
-        "state": state
-    }, to=f"court_{court}")
+    payload = {"court": court, "graphic": graphic, "action": action, "state": state}
+    # Court pages subscribe by full court name or by number (the page checks "court" itself)
+    socketio.emit('graphic_command', payload, to=court_room(court))
+    if normalize_court_number(court):
+        socketio.emit('graphic_command', payload, to=f"courtnum_{normalize_court_number(court)}")
 
     return jsonify({"status": "success", "court": court, "graphic": graphic,
                     "action": action, "state": state})
@@ -7424,9 +7451,14 @@ def handle_subscribe(data):
 
     # Join exactly ONE room to avoid duplicate events: the court room when the
     # court is known (also catches the next match on the same court), else the
-    # specific match room.
+    # specific match room. A court given by full name ("LTA-IC-6") follows that court;
+    # one given only as a number ("6", as in most vMix/Caspar URLs) follows whichever
+    # match that number shows on the vMix feed.
     if court:
-        join_room(f"court_{court}")
+        known = manager is not None and any(
+            str(m.get('court') or '').strip().lower() == court.lower() for m in manager.get_latest_data())
+        number = normalize_court_number(court)
+        join_room(court_room(court) if known or not number else f"courtnum_{number}")
     elif matchid:
         join_room(f"match_{matchid}")
 

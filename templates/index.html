@@ -370,6 +370,13 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
             color: var(--success-color);
         }
 
+        .status-suspended {
+            border-color: #d97706;
+            color: #d97706;
+            background: rgba(217,119,6,0.10);
+            font-weight: 700;
+        }
+
         .status-completed {
             border-color: var(--muted-text);
             color: var(--muted-text);
@@ -1060,7 +1067,7 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
         const hasSched = (match.schedtime || '').trim() !== '';
 
         let isCompleted = forceCompleted || statusUpper.includes('COMPLETED');
-        let isLive = !isCompleted && (statusUpper.includes('IN PROGRESS') || statusUpper.includes('TEST') || statusUpper.includes('WARMUP'));
+        let isLive = !isCompleted && (statusUpper.includes('IN PROGRESS') || statusUpper.includes('TEST') || statusUpper.includes('WARMUP') || statusUpper.includes('SUSPEND'));
         let isPlanned = !isLive && !isCompleted && (isPlanFlag || hasSched || statusUpper.includes('UPCOMING'));
 
         if (isCompleted) matchDiv.classList.add('completed');
@@ -1079,8 +1086,10 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
         let statusClass = 'status-completed';
 
         if (isLive) {
-            statusLabel = statusUpper.includes('WARMUP') ? 'WARM-UP' : 'LIVE';
-            statusClass = 'status-live';
+            // A suspended match is still in play: it stays in Live matches, marked as suspended
+            const suspended = statusUpper.includes('SUSPEND');
+            statusLabel = suspended ? 'SUSPENDED' : statusUpper.includes('WARMUP') ? 'WARM-UP' : 'LIVE';
+            statusClass = suspended ? 'status-suspended' : 'status-live';
         } else if (isCompleted) {
             statusLabel = 'COMPLETED';
             statusClass = 'status-completed';
@@ -1384,8 +1393,8 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
             const isPlanA = a.is_plan === 1 || a.is_plan === "1" || (a.schedtime || '').trim() !== '' || statusA.includes('UPCOMING');
             const isPlanB = b.is_plan === 1 || b.is_plan === "1" || (b.schedtime || '').trim() !== '' || statusB.includes('UPCOMING');
 
-            const isLiveA = !isPlanA && (statusA.includes('IN PROGRESS') || statusA.includes('TEST') || statusA.includes('WARMUP'));
-            const isLiveB = !isPlanB && (statusB.includes('IN PROGRESS') || statusB.includes('TEST') || statusB.includes('WARMUP'));
+            const isLiveA = !isPlanA && (statusA.includes('IN PROGRESS') || statusA.includes('TEST') || statusA.includes('WARMUP') || statusA.includes('SUSPEND'));
+            const isLiveB = !isPlanB && (statusB.includes('IN PROGRESS') || statusB.includes('TEST') || statusB.includes('WARMUP') || statusB.includes('SUSPEND'));
 
             if (isLiveA !== isLiveB) {
                 return isLiveA ? -1 : 1;
@@ -1406,7 +1415,7 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
             const hasSched = (match.schedtime || '').trim() !== '';
 
             const isCompleted = statusUpper.includes('COMPLETED');
-            const isLive = !isCompleted && (statusUpper.includes('IN PROGRESS') || statusUpper.includes('TEST') || statusUpper.includes('WARMUP'));
+            const isLive = !isCompleted && (statusUpper.includes('IN PROGRESS') || statusUpper.includes('TEST') || statusUpper.includes('WARMUP') || statusUpper.includes('SUSPEND'));
             const isPlanned = !isLive && !isCompleted && (isPlanFlag || hasSched || statusUpper.includes('UPCOMING'));
 
             if (isLive) {
@@ -1436,7 +1445,7 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
             const hasSched = (match.schedtime || '').trim() !== '';
 
             const isCompleted = statusUpper.includes('COMPLETED');
-            const isLive = !isCompleted && (statusUpper.includes('IN PROGRESS') || statusUpper.includes('TEST') || statusUpper.includes('WARMUP'));
+            const isLive = !isCompleted && (statusUpper.includes('IN PROGRESS') || statusUpper.includes('TEST') || statusUpper.includes('WARMUP') || statusUpper.includes('SUSPEND'));
             const isPlanned = !isLive && !isCompleted && (isPlanFlag || hasSched || statusUpper.includes('UPCOMING'));
 
             if (isLive) {

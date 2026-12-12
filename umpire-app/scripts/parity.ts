@@ -24,6 +24,8 @@ matches.forEach((m: any, mi: number) => {
     events++;
     const h = stateHash(state);
     if (h !== ev.hash) { fail(`match ${mi} event ${i} ${ev.type} ${JSON.stringify(ev.data)}: ${h} != ${ev.hash}`); return; }
+    const dv = S.doublesView(state);
+    if (!eq(dv, ev.dbl ?? null)) { fail(`match ${mi} event ${i} ${ev.type} doubles ${JSON.stringify(dv)} != ${JSON.stringify(ev.dbl)}`); return; }
   }
   const s = state!;
   const f = m.final;
@@ -33,6 +35,8 @@ matches.forEach((m: any, mi: number) => {
   if (S.changeOfEnds(s) !== f.change_ends) fail(`match ${mi} change of ends`);
   if (S.decidingPoint(s) !== f.deciding) fail(`match ${mi} deciding point`);
   if (!eq(Object.fromEntries(Object.entries(s.rules).sort()), Object.fromEntries(Object.entries(f.rules).sort()))) fail(`match ${mi} rules ${JSON.stringify(s.rules)} != ${JSON.stringify(f.rules)}`);
+  const ps = S.playerStats(s);
+  if (!eq(ps ? { '1': ps[1], '2': ps[2] } : null, f.players ?? null)) fail(`match ${mi} player stats ${JSON.stringify(ps)} != ${JSON.stringify(f.players)}`);
   const st = S.stats(s);
   for (const side of ['1', '2'] as const) {
     for (const [k, v] of Object.entries(f.stats[side])) {
@@ -41,5 +45,6 @@ matches.forEach((m: any, mi: number) => {
     }
   }
 });
-console.log(`${matches.length} matches, ${events} events replayed: ${failures ? failures + ' FAILED' : 'all identical to the server engine'}`);
+const doubles = matches.filter((m: any) => m.events[0].data.doubles).length;
+console.log(`${matches.length} matches (${doubles} doubles), ${events} events replayed: ${failures ? failures + ' FAILED' : 'all identical to the server engine'}`);
 process.exit(failures ? 1 : 0);

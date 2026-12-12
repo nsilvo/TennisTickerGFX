@@ -256,7 +256,7 @@ const isoMap = {
     'BRA':'br','ROU':'ro','DEN':'dk','POR':'pt','BEL':'be','FIN':'fi','CHN':'cn','JPN':'jp',
     'HUN':'hu','IRL':'ie','SCO':'gb-sct','WAL':'gb-wls'
 };
-function toISO2(c){ return isoMap[(c||"").toUpperCase()] || c.toLowerCase().slice(0,2); }
+function toISO2(c){ c = String(c || "").trim(); return isoMap[c.toUpperCase()] || c.toLowerCase().slice(0,2); }
 
 const debugMode = document.body.dataset.debugMode === "1";
 let matchData = {};
