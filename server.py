@@ -7097,6 +7097,19 @@ def full_side_name(raw, bios):
     )
 
 
+def advantage_points(game1, game2):
+    """
+    Point scores for graphics: when one side has advantage the other side's '40' is blanked.
+    The blank is a single space because vMix keeps a text field's old content for an empty value.
+    """
+    g1, g2 = str(game1 or "").strip(), str(game2 or "").strip()
+    if g1.upper() in ("A", "AD"):
+        return "AD", " "
+    if g2.upper() in ("A", "AD"):
+        return " ", "AD"
+    return g1, g2
+
+
 def vmix_flat_row(match, sets_to_include=VMIX_SETS_PER_ROW, bios=None):
     """
     Flatten one cached match into a single-level dict of strings,
@@ -7117,6 +7130,7 @@ def vmix_flat_row(match, sets_to_include=VMIX_SETS_PER_ROW, bios=None):
     p1_raw = match.get("player1_full") or match.get("player1")
     p2_raw = match.get("player2_full") or match.get("player2")
     winner = str(match.get("winner_name") or "")
+    p1_points, p2_points = advantage_points(match.get("game1"), match.get("game2")) if is_live else ("", "")
     winner_side = (1 if winner and winner in (str(match.get("player1_full") or ""), str(match.get("player1") or ""))
                    else 2 if winner and winner in (str(match.get("player2_full") or ""), str(match.get("player2") or ""))
                    else 0)
@@ -7148,9 +7162,10 @@ def vmix_flat_row(match, sets_to_include=VMIX_SETS_PER_ROW, bios=None):
         # Raw serving player indicator: "1" or "2", blank when not live
         "player2serve": serve if (is_live and serve in ("1", "2")) else "",
 
-        # Point score within the current game ('00', '15', '30', '40', 'AD') – live only
-        "p1_points": str(match.get("game1") or "") if is_live else "",
-        "p2_points": str(match.get("game2") or "") if is_live else "",
+        # Point score within the current game ('00', '15', '30', '40', 'AD') – live only.
+        # At advantage the other side is a single space, which vMix needs to clear a text field.
+        "p1_points": p1_points,
+        "p2_points": p2_points,
 
         # Courtside scoring detail (blank unless the match is scored on /score)
         "serve_number": str(match.get("serve_number") or "") if is_live else "",

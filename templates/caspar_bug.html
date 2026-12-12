@@ -493,7 +493,11 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
         function buildPlayerGameScoreHTML(match, isP1) {
                 const prefix = isP1 ? 'p1' : 'p2';
                 const gameKey = isP1 ? 'game1' : 'game2';
-                const gameScore = (match[gameKey] || '').toString().trim() || '00';
+                const isAd = v => ['A', 'AD'].includes(String(v || '').trim().toUpperCase());
+                // When the other side has advantage this side's 40 is blanked out
+                const gameScore = isAd(match[isP1 ? 'game2' : 'game1']) ? ''
+                    : isAd(match[gameKey]) ? 'AD'
+                    : (match[gameKey] || '').toString().trim() || '00';
                 return `
                     <div class="right-cell">
                         <span class="score-dash">-</span>
