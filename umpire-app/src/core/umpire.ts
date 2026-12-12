@@ -13,6 +13,8 @@ export interface StartOptions {
   firstServer: 1 | 2;
   warmup: boolean;
   rules?: Record<string, unknown>;
+  /** Doubles: each team's first server and deuce-court receiver (player 0 or 1). */
+  doubles?: { order: [number, number]; recv: [number, number] };
 }
 
 export type OpenResult =
@@ -161,7 +163,7 @@ export class Umpire {
   async start(matchid: string, o: StartOptions) {
     return this.sync.score(matchid, 'start', {
       preset: o.preset, side: o.firstServer, status: o.warmup ? 'warmup' : 'live',
-      lock: true, from_feed: false, ...(o.rules ? { rules: o.rules } : {}),
+      lock: true, from_feed: false, ...(o.rules ? { rules: o.rules } : {}), ...(o.doubles ? { doubles: o.doubles } : {}),
     });
   }
 

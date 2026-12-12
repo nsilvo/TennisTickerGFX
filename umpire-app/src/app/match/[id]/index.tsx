@@ -10,6 +10,7 @@ import * as S from '../../../engine/scoring';
 import { Banner, Button, Segmented, Sheet, SheetOption, SyncPill } from '../../../ui/components';
 import { useAuth, useLocalMatch, useTick, useUmpire } from '../../../ui/context';
 import { Court } from '../../../ui/Court';
+import { DoublesOrder, Pair } from '../../../ui/DoublesOrder';
 import { setsLine, shortName } from '../../../ui/format';
 import { LogPanel } from '../../../ui/LogPanel';
 import * as V from '../../../ui/matchview';
@@ -23,7 +24,7 @@ const TABS: { key: Tab; label: string }[] = [
   { key: 'score', label: 'Score' }, { key: 'officiating', label: 'Officiating' }, { key: 'timers', label: 'Timers' },
   { key: 'stats', label: 'Stats' }, { key: 'log', label: 'Log' }, { key: 'match', label: 'Match' },
 ];
-type SheetKind = null | 'detail1' | 'detail2' | 'end' | 'correct' | 'timer_set' | 'clock_start';
+type SheetKind = null | 'detail1' | 'detail2' | 'end' | 'correct' | 'timer_set' | 'clock_start' | 'order';
 const SCORING: EventType[] = ['point', 'ace', 'fault', 'game', 'penalty'];
 
 export default function Scoring() {
@@ -48,6 +49,7 @@ export default function Scoring() {
   const [notes, setNotes] = useState<LocalNote[]>([]);
   const [endsBanner, setEndsBanner] = useState('');
   const [entry, setEntry] = useState('');
+  const [orderDraft, setOrderDraft] = useState<{ order: Pair; recv: Pair; midSet: boolean }>({ order: [0, 0], recv: [0, 0], midSet: false });
   const fired = useRef<Record<string, boolean>>({});
   useTick(timer ? 250 : 1000);
 
@@ -123,6 +125,18 @@ export default function Scoring() {
   const lease = match.serverSummary?.lease;
   const takeoverBy = lease?.mine && lease?.takeover_requested_by;
   const sideInfo = (side: 1 | 2) => ({ side, name: short[side - 1], initials: ini[side - 1], colour: cols[side - 1] });
+  // Doubles: who serves and receives, by player
+  const teams: [V.Person[], V.Person[]] = [V.sidePlayers(names[0]), V.sidePlayers(names[1])];
+  const dv = S.doublesView(state);
+  const pname = (side: number, idx: number) => teams[side - 1][idx]?.surname || short[side - 1];
+  const pini = (side: number, idx: number) => teams[side - 1][idx]?.initials || ini[side - 1];
+  const teamList = (side: 1 | 2) => (teams[side - 1].length > 1 ? teams[side - 1].map(p => p.surname) : undefined);
+  const openOrder = (st: S.State, midSet: boolean) => {
+    const v = S.doublesView(st);
+    if (!v) return;
+    setOrderDraft({ order: v.order, recv: v.recv, midSet });
+    setSheet('order');
+  };
 
   const confirm = (msg: string, fn: () => void) => Alert.alert(msg, undefined, [{ text: 'Cancel', style: 'cancel' }, { text: 'Confirm', onPress: fn }]);
 
@@ -162,6 +176,8 @@ export default function Scoring() {
         const b = V.breakAfter(prev, next);
         if (b === 'changeover' || b === 'set_break') begin(b);
         if (b && S.changeOfEnds(next)) { setEndsBanner('CHANGE ENDS'); setTimeout(() => setEndsBanner(''), 2500); }
+        // Doubles: a new set has started, so both teams may choose their order again
+        if (next.dbl && !next.winner && next.sets.length > (prev?.sets.length ?? 0)) openOrder(next, false);
       }
     } catch (e) {
       Alert.alert('Not recorded', String((e as Error).message || e));
@@ -241,7 +257,9 @@ export default function Scoring() {
             {prefs.input === 'court' ? (
               <Court sport={match.padel ? 'padel' : 'tennis'} surface={prefs.surface}
                 left={sideInfo(left)} right={sideInfo(right)} server={state.server as 1 | 2}
-                serveCourt={V.serveCourt(state)} secondServe={state.serve === 2} onPoint={tapSide} />
+                serveCourt={V.serveCourt(state)} secondServe={state.serve === 2} onPoint={tapSide}
+                doubles={dv ? { server: pini(dv.server[0], dv.server[1]), receiver: pini(dv.receiver[0], dv.receiver[1]),
+                  serverPartner: pini(dv.server[0], 1 - dv.server[1]), receiverPartner: pini(dv.receiver[0], 1 - dv.receiver[1]) } : undefined} />
             ) : (
               <View style={st.pointRow}>
                 {[left, right].map(side => (
@@ -249,7 +267,10 @@ export default function Scoring() {
                     style={({ pressed }) => [st.pointBtn, { backgroundColor: cols[side - 1].hex }, pressed && { opacity: 0.8 }]}>
                     <Text style={[st.pointIni, { color: cols[side - 1].ink }]}>{ini[side - 1]}</Text>
                     <Text style={[st.pointName, { color: cols[side - 1].ink }]} numberOfLines={2}>{short[side - 1]}</Text>
-                    <Text style={[st.pointLabel, { color: cols[side - 1].ink }]}>{state.server === side ? '● SERVING' : 'POINT'}</Text>
+                    <Text style={[st.pointLabel, { color: cols[side - 1].ink }]}>
+                      {state.server === side ? (dv ? `● ${pname(dv.server[0], dv.server[1]).toUpperCase()} SERVING` : '● SERVING')
+                        : dv ? `${pname(dv.receiver[0], dv.receiver[1]).toUpperCase()} RECEIVING` : 'POINT'}
+                    </Text>
                   </Pressable>
                 ))}
               </View>
@@ -291,7 +312,17 @@ export default function Scoring() {
         {state.status === 'warmup' ? off('Start match', 'End the warm-up (the first point also does this)', () => act('status', { status: 'live' })) : null}
         {state.status === 'live' && !finished ? off('Suspend play', 'Rain, light or medical. The match clock stops.', () => act('status', { status: 'suspended' })) : null}
         {state.status === 'suspended' ? off('Resume play', 'The match clock starts again', () => act('status', { status: 'live' })) : null}
-        {off(`Change server to ${short[2 - state.server]}`, 'If the wrong player was set to serve', () => act('server', { side: 3 - state.server }), { disabled: finished })}
+        {dv ? (
+          <>
+            {off(`Wrong server: ${pname(dv.server[0], 1 - dv.server[1])} should serve`, `Points already played stand; ${pname(dv.server[0], 1 - dv.server[1])} serves from the next point`,
+              () => confirm(`${pname(dv.server[0], 1 - dv.server[1])} serves instead of ${pname(dv.server[0], dv.server[1])}?`,
+                () => act('server', { side: dv.server[0], player: 1 - dv.server[1] })), { disabled: finished })}
+            {off(`Change serving team to ${short[2 - state.server]}`, 'If the wrong team was set to serve',
+              () => act('server', { side: 3 - state.server, player: dv.order[2 - state.server] }), { disabled: finished })}
+            {off('Serving order and receiving positions', 'Set at the start of each set, or correct a wrong receiving order',
+              () => openOrder(state, Boolean(state.games[0] + state.games[1] + state.points[0] + state.points[1])), { disabled: finished })}
+          </>
+        ) : off(`Change server to ${short[2 - state.server]}`, 'If the wrong player was set to serve', () => act('server', { side: 3 - state.server }), { disabled: finished })}
       </View>
       <Text style={st.section}>Penalties</Text>
       <View style={st.grid}>
@@ -439,7 +470,8 @@ export default function Scoring() {
   const body = {
     score: scoreTab, officiating: officiatingTab, timers: timersTab,
     stats: <StatsPanel state={state} names={short} colours={[cols[0].hex, cols[1].hex]} />,
-    log: <LogPanel events={events} notes={notes} padel={match.padel} names={short} colours={[cols[0].hex, cols[1].hex]} />,
+    log: <LogPanel events={events} notes={notes} padel={match.padel} names={short} colours={[cols[0].hex, cols[1].hex]}
+      players={dv ? [teams[0].map(p => p.surname), teams[1].map(p => p.surname)] : undefined} />,
     match: matchTab,
   }[tab];
 
@@ -469,7 +501,7 @@ export default function Scoring() {
         <View style={{ paddingHorizontal: 10, paddingTop: 8 }}>
           {banners}
           {clock ? <ScoreHeader state={state} clock={clock} compact={!wide && height < 760}
-            players={[{ name: short[0], initials: ini[0], colour: cols[0] }, { name: short[1], initials: ini[1], colour: cols[1] }]}
+            players={[{ name: short[0], initials: ini[0], colour: cols[0], players: teamList(1) }, { name: short[1], initials: ini[1], colour: cols[1], players: teamList(2) }]}
             onClockPress={() => setTab('timers')} /> : null}
         </View>
         <View style={{ flex: 1 }}>{body}</View>
@@ -496,6 +528,21 @@ export default function Scoring() {
             </Pressable>
           ))}
         </View>
+      </Sheet>
+      <Sheet visible={sheet === 'order'} title={orderDraft.midSet ? 'Serving order and receiving positions' : `Set ${state.sets.length + 1}: serving order`}
+        onClose={() => setSheet(null)}>
+        <Text style={st.hint}>{orderDraft.midSet
+          ? 'A wrong receiving order stands for the rest of this game; the correct order applies from the next game that team receives.'
+          : 'Both teams may change their serving order and receiving positions for the new set. Leave as it is to keep the current order.'}</Text>
+        <View style={{ marginVertical: 10 }}>
+          <DoublesOrder teams={teams} teamNames={short} servingSide={state.server as 1 | 2} midSet={orderDraft.midSet}
+            order={orderDraft.order} recv={orderDraft.recv} onChange={(o, r) => setOrderDraft({ ...orderDraft, order: o, recv: r })} />
+        </View>
+        <Button title="Confirm" onPress={() => {
+          setSheet(null);
+          const changed = dv && (dv.order.join() !== orderDraft.order.join() || dv.recv.join() !== orderDraft.recv.join());
+          if (changed) void act('doubles', { order: orderDraft.order, recv: orderDraft.recv }, 'none');
+        }} />
       </Sheet>
       <Sheet visible={sheet === 'timer_set'} title="Set time remaining" onClose={() => setSheet(null)}>
         <TextInput value={entry} onChangeText={setEntry} style={st.input} keyboardType="numbers-and-punctuation" autoFocus placeholder="1:30" />

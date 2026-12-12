@@ -1,4 +1,5 @@
 import * as S from '../engine/scoring';
+import { sidePlayers } from './matchview';
 
 /** "6-4 3-6 2-1" (+ tiebreak loser points as 7-6(5)). */
 export function setsLine(state: S.State | null): string {
@@ -18,12 +19,8 @@ export function statusLabel(state: S.State | null): string {
 export { changeovers } from './matchview';
 
 export function shortName(full: string): string {
-  // "SMITH, John" -> "Smith"; doubles "A / B" kept short
-  return full.split('/').map(p => {
-    const t = p.trim();
-    const surname = t.includes(',') ? t.split(',')[0] : t.split(' ').slice(-1)[0];
-    return surname.charAt(0).toUpperCase() + surname.slice(1).toLowerCase();
-  }).join(' / ');
+  // "SMITH, John" / "SMITH J (GBR)" -> "Smith"; doubles "A / B" -> "Smith / Jones"
+  return sidePlayers(full).map(p => p.surname).join(' / ');
 }
 
 export function ago(ms: number): string {

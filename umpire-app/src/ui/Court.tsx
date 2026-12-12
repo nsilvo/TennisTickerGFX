@@ -3,7 +3,8 @@
  * the player at the umpire's left end is on the left. Each half is tinted in that player's
  * colour with their initials; markers show where the server and receiver stand for the next
  * point, and the box the serve must land in is outlined. Tapping a half (anywhere, run-off
- * included) gives the point to the player at that end.
+ * included) gives the point to the player at that end. In doubles all four players are
+ * shown: the server and receiver by their own initials, and both partners at the net.
  */
 import { useRef, useState } from 'react';
 import { GestureResponderEvent, LayoutChangeEvent, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -28,6 +29,8 @@ export interface CourtProps {
   onPoint: (side: 1 | 2) => void;
   /** Ignore a second tap this soon after the last one (ms). */
   guardMs?: number;
+  /** Doubles: initials of the individual server and receiver and their partners. */
+  doubles?: { server: string; receiver: string; serverPartner: string; receiverPartner: string };
 }
 
 export function Court(p: CourtProps) {
@@ -74,6 +77,12 @@ export function Court(p: CourtProps) {
   const boxY0 = receiverY > g.width / 2 ? g.width / 2 : innerTop;
   const boxH = g.width / 2 - innerTop;
   const marker = Math.max(30, Math.min(54, scale * 2.1));
+  // Doubles partners: the server's partner at the net, the receiver's partner near the
+  // service line, each on the other half of the court width from their team-mate
+  const netGap = p.sport === 'padel' ? 2.2 : 2.6;
+  const serverPartnerX = serverOnLeft ? g.length / 2 - netGap : g.length / 2 + netGap;
+  const receiverPartnerX = serverOnLeft ? g.length / 2 + g.service - 0.6 : g.length / 2 - g.service + 0.6;
+  const partner = marker * 0.82;
 
   const half = (who: CourtProps['left'], isLeft: boolean) => (
     <Pressable key={who.side} onPress={e => tap(who.side, e)} disabled={p.disabled}
@@ -127,15 +136,27 @@ export function Court(p: CourtProps) {
 
       {scale ? (
         <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+          {p.doubles ? (
+            <>
+              <View style={[st.marker, { width: partner, height: partner, borderRadius: partner / 2, left: X(serverPartnerX) - partner / 2,
+                top: Y(g.width - serverY) - partner / 2, backgroundColor: server.colour.hex, borderColor: 'rgba(255,255,255,0.75)', opacity: 0.9 }]}>
+                <Text style={[st.markerText, { color: server.colour.ink, fontSize: partner * 0.36 }]}>{p.doubles.serverPartner}</Text>
+              </View>
+              <View style={[st.marker, { width: partner, height: partner, borderRadius: partner / 2, left: X(receiverPartnerX) - partner / 2,
+                top: Y(g.width - receiverY) - partner / 2, backgroundColor: receiver.colour.hex, borderColor: 'rgba(255,255,255,0.75)', opacity: 0.9 }]}>
+                <Text style={[st.markerText, { color: receiver.colour.ink, fontSize: partner * 0.36 }]}>{p.doubles.receiverPartner}</Text>
+              </View>
+            </>
+          ) : null}
           {/* Receiver */}
           <View style={[st.marker, { width: marker, height: marker, borderRadius: marker / 2, left: X(receiverX) - marker / 2, top: Y(receiverY) - marker / 2,
             backgroundColor: receiver.colour.hex, borderColor: '#fff' }]}>
-            <Text style={[st.markerText, { color: receiver.colour.ink, fontSize: marker * 0.36 }]}>{receiver.initials}</Text>
+            <Text style={[st.markerText, { color: receiver.colour.ink, fontSize: marker * 0.36 }]}>{p.doubles ? p.doubles.receiver : receiver.initials}</Text>
           </View>
           {/* Server, with the ball */}
           <View style={[st.marker, { width: marker, height: marker, borderRadius: marker / 2, left: X(serverX) - marker / 2, top: Y(serverY) - marker / 2,
             backgroundColor: server.colour.hex, borderColor: '#f4ff7a', borderWidth: 3 }]}>
-            <Text style={[st.markerText, { color: server.colour.ink, fontSize: marker * 0.36 }]}>{server.initials}</Text>
+            <Text style={[st.markerText, { color: server.colour.ink, fontSize: marker * 0.36 }]}>{p.doubles ? p.doubles.server : server.initials}</Text>
             <View style={[st.ball, { right: -4, top: -4 }]} />
           </View>
           <Text style={[st.serveTag, serverOnLeft ? { left: 8 } : { right: 8 }, { bottom: 6 }]}>

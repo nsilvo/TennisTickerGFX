@@ -31,10 +31,14 @@ export function describeNote(n: LocalNote): string {
   }
 }
 
-export function LogPanel({ events, notes, padel, names, colours }: {
+export function LogPanel({ events, notes, padel, names, colours, players }: {
   events: LocalEvent[]; notes: LocalNote[]; padel: boolean; names: [string, string]; colours: [string, string];
+  /** Doubles: each side's player surnames, to name the individual server. */
+  players?: [string[], string[]];
 }) {
   const lines = useMemo(() => {
+    const playerName = (side: number, idx: number | undefined) =>
+      (idx !== undefined && players?.[side - 1]?.[idx]) || names[side - 1];
     const out: Line[] = [];
     let state: State | null = null;
     for (const e of events) {
@@ -57,7 +61,9 @@ export function LogPanel({ events, notes, padel, names, colours }: {
           const w = lastLog ? lastLog.w : side;
           const kind = lastLog?.t;
           const how = { ace: 'Ace', double_fault: 'Double fault', winner: 'Winner', forced_error: 'Forced error', unforced_error: 'Unforced error', penalty: 'Point penalty', normal: '' }[kind || 'normal'];
-          text = `Point ${names[w - 1]}${how ? ` · ${how}` : ''}`;
+          // In doubles an ace or double fault names the player who served it
+          const byServer = lastLog?.sp !== undefined && (kind === 'ace' || kind === 'double_fault') ? ` (${playerName(lastLog.srv, lastLog.sp)})` : '';
+          text = `Point ${names[w - 1]}${how ? ` · ${how}${byServer}` : ''}`;
           colour = colours[w - 1];
           if (s.sets.length > before.sets) { tone = 'set'; text += ` · Set ${names[w - 1]}`; }
           else if (lastLog?.gw) { tone = 'game'; text += ` · Game ${names[w - 1]}`; }
@@ -65,7 +71,7 @@ export function LogPanel({ events, notes, padel, names, colours }: {
         }
         case 'fault':
           if (lastLog) {
-            text = `Double fault · point ${names[lastLog.w - 1]}`; colour = colours[lastLog.w - 1];
+            text = `Double fault${lastLog.sp !== undefined ? ` (${playerName(lastLog.srv, lastLog.sp)})` : ''} · point ${names[lastLog.w - 1]}`; colour = colours[lastLog.w - 1];
             if (s.sets.length > before.sets) { tone = 'set'; text += ` · Set ${names[lastLog.w - 1]}`; }
             else if (lastLog.gw) { tone = 'game'; text += ` · Game ${names[lastLog.w - 1]}`; }
           }
@@ -73,7 +79,16 @@ export function LogPanel({ events, notes, padel, names, colours }: {
           break;
         case 'game': text = `Game awarded to ${names[side - 1]}`; tone = 'fix'; colour = colours[side - 1]; break;
         case 'undo': text = 'Undo'; tone = 'fix'; break;
-        case 'server': text = `Server changed to ${names[side - 1]}`; tone = 'fix'; break;
+        case 'server': {
+          const pl = e.data?.player;
+          text = typeof pl === 'number' && s.dbl ? `Server corrected: ${playerName(side, pl)} serves` : `Server changed to ${names[side - 1]}`;
+          tone = 'fix'; break;
+        }
+        case 'doubles': {
+          const v = s.dbl;
+          text = v ? `Serving order: ${playerName(1, v.order[0])} and ${playerName(2, v.order[1])} serve first; deuce court ${playerName(1, v.recv[0])} and ${playerName(2, v.recv[1])}`
+            : 'Serving order'; tone = 'fix'; break;
+        }
         case 'games': text = `Games corrected: ${names[side - 1]} ${Number(e.data?.delta) > 0 ? '+1' : '−1'}`; tone = 'fix'; break;
         case 'status': text = { live: 'Play started', suspended: 'Play suspended', warmup: 'Warm-up' }[String(e.data?.status)] || 'Status'; tone = 'note'; break;
         case 'end': text = `Match ended: ${names[side - 1]} wins (${e.data?.reason})`; tone = 'set'; break;
@@ -86,7 +101,7 @@ export function LogPanel({ events, notes, padel, names, colours }: {
     for (const n of notes) out.push({ key: n.id, at: n.at, text: describeNote(n), score: '', tone: 'note' });
     out.sort((x, y) => y.at - x.at);
     return out;
-  }, [events, notes, padel, names, colours]);
+  }, [events, notes, padel, names, colours, players]);
 
   return (
     <FlatList data={lines} keyExtractor={l => l.key} contentContainerStyle={{ padding: 12, paddingBottom: 40 }}

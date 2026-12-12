@@ -26,20 +26,42 @@ export const PALETTE: PlayerColour[] = [
 ];
 export const colourOf = (key: string) => PALETTE.find(p => p.key === key) || PALETTE[0];
 
-/** "SMITH, John" / "John SMITH" -> "JS"; doubles "A / B" -> "A/B" surname initials. */
-export function initials(full: string): string {
-  const people = full.split('/').map(p => p.trim()).filter(Boolean);
-  if (people.length > 1) return people.map(p => surnameOf(p).charAt(0).toUpperCase()).join('/');
-  const p = people[0] || '?';
-  if (p.includes(',')) {
-    const [sur, first] = p.split(',').map(x => x.trim());
-    return `${(first || '').charAt(0)}${sur.charAt(0)}`.toUpperCase();
+// ---- names -------------------------------------------------------------------------------
+
+/** One player's name, from any of the feed's forms: "SMITH, John", "BONELLO HALL M (GBR)", "Alex TESTONE". */
+export interface Person { surname: string; first: string; initials: string }
+
+const titleCase = (t: string) => t.toLowerCase().replace(/(^|[\s\-'])(\p{L})/gu, (_m, a: string, b: string) => a + b.toUpperCase())
+  .replace(/\bMc(\p{L})/gu, (_m, b: string) => 'Mc' + b.toUpperCase());
+
+export function parsePerson(raw: string): Person {
+  const t = raw.replace(/\([A-Za-z]{2,3}\)/g, ' ').replace(/\s+/g, ' ').trim();
+  let surname = '', first = '';
+  if (t.includes(',')) {
+    [surname, first] = t.split(',').map(x => x.trim());
+  } else {
+    const w = t.split(' ').filter(Boolean);
+    const caps = w.filter(x => x.length > 1 && /\p{Lu}/u.test(x) && x === x.toUpperCase());
+    if (w.length > 1 && /^\p{Lu}{1,2}\.?$/u.test(w[w.length - 1])) {          // "BONELLO HALL M"
+      first = w.pop()!; surname = w.join(' ');
+    } else if (caps.length && caps.length < w.length) {                        // "Alex TESTONE"
+      surname = caps.join(' '); first = w.filter(x => !caps.includes(x)).join(' ');
+    } else {
+      surname = w.pop() || '?'; first = w.join(' ');
+    }
   }
-  const words = p.split(/\s+/).filter(Boolean);
-  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
-  return `${words[0].charAt(0)}${words[words.length - 1].charAt(0)}`.toUpperCase();
+  surname = titleCase(surname || '?');
+  return { surname, first: first.trim(), initials: `${first.trim().charAt(0)}${surname.charAt(0)}`.toUpperCase() || '?' };
 }
-function surnameOf(p: string) { return p.includes(',') ? p.split(',')[0].trim() : p.split(/\s+/).slice(-1)[0]; }
+/** The one or two players of a side ("A / B" is a doubles team). */
+export const sidePlayers = (full: string): Person[] => full.split('/').map(p => p.trim()).filter(Boolean).map(parsePerson);
+
+/** Chip text for a side: "JS" for a player, "T/T" (surname initials) for a team. */
+export function initials(full: string): string {
+  const people = sidePlayers(full);
+  if (people.length > 1) return people.map(p => p.surname.charAt(0)).join('/');
+  return people[0]?.initials || '?';
+}
 
 // ---- per-match preferences (kept on the device) ---------------------------------------
 

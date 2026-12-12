@@ -4,6 +4,9 @@ import { Alert, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 're
 import { PRESETS } from '../../../engine/scoring';
 import { Button, Card, Segmented } from '../../../ui/components';
 import { useLocalMatch, useUmpire } from '../../../ui/context';
+import { DoublesOrder, Pair } from '../../../ui/DoublesOrder';
+import { shortName } from '../../../ui/format';
+import { sidePlayers } from '../../../ui/matchview';
 import { C } from '../../../ui/theme';
 
 export default function Setup() {
@@ -17,15 +20,20 @@ export default function Setup() {
   const [server, setServer] = useState<1 | 2>(1);
   const [warmup, setWarmup] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [order, setOrder] = useState<Pair>([0, 0]);
+  const [recv, setRecv] = useState<Pair>([0, 0]);
   const chosen = preset || presets[0]?.[0] || 'tennis_bo3';
 
   if (!match) return null;
   const names = [match.card.player1, match.card.player2];
+  const teams = [sidePlayers(names[0]), sidePlayers(names[1])] as const;
+  // Doubles when either side is a pair ("A / B"); padel is always played in pairs
+  const doubles = teams[0].length > 1 || teams[1].length > 1;
 
   const start = async () => {
     setBusy(true);
     try {
-      await umpire.start(match.matchid, { preset: chosen, firstServer: server, warmup });
+      await umpire.start(match.matchid, { preset: chosen, firstServer: server, warmup, ...(doubles ? { doubles: { order, recv } } : {}) });
       router.replace(`/match/${encodeURIComponent(match.matchid)}`);
     } catch (e) {
       Alert.alert('Could not start', String((e as Error).message || e));
@@ -54,7 +62,18 @@ export default function Setup() {
 
       <Text style={st.section}>Won the toss and serves first</Text>
       <Segmented value={server} onChange={setServer}
-        options={[{ value: 1, label: names[0].split(',')[0] }, { value: 2, label: names[1].split(',')[0] }]} />
+        options={[{ value: 1, label: shortName(names[0]) }, { value: 2, label: shortName(names[1]) }]} />
+
+      {doubles ? (
+        <>
+          <Text style={st.section}>Serving order and receiving positions</Text>
+          <Card>
+            <DoublesOrder teams={[teams[0], teams[1]]} teamNames={[shortName(names[0]), shortName(names[1])]} servingSide={server}
+              order={order} recv={recv} onChange={(o, r) => { setOrder(o); setRecv(r); }} />
+          </Card>
+          <Text style={st.hint}>Both teams can change these at the start of every set.</Text>
+        </>
+      ) : null}
 
       <View style={st.switchRow}>
         <View style={{ flex: 1 }}>

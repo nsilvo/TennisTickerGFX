@@ -4,7 +4,11 @@ import * as S from '../engine/scoring';
 import { clockText, MatchClock, PlayerColour } from './matchview';
 import { C, R } from './theme';
 
-export interface HeaderPlayer { name: string; initials: string; colour: PlayerColour }
+export interface HeaderPlayer {
+  name: string; initials: string; colour: PlayerColour;
+  /** Doubles: the two players' surnames (the serve ball goes next to the one serving). */
+  players?: string[];
+}
 
 export function ScoreHeader({ state, players, clock, compact, onClockPress }: {
   state: S.State; players: [HeaderPlayer, HeaderPlayer]; clock: MatchClock; compact?: boolean; onClockPress?: () => void;
@@ -20,6 +24,7 @@ export function ScoreHeader({ state, players, clock, compact, onClockPress }: {
     return flags[side] ? flags[side].toUpperCase() : '';
   };
   const setTime = clock.setMs.length ? clock.setMs[clock.setMs.length - 1] : 0;
+  const dbl = S.doublesView(state);
 
   return (
     <View style={hs.wrap}>
@@ -32,10 +37,25 @@ export function ScoreHeader({ state, players, clock, compact, onClockPress }: {
                 <Text style={[hs.chipText, { color: p.colour.ink }]}>{p.initials}</Text>
               </View>
               <View style={{ flex: 1, minWidth: 0 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  <Text style={[hs.name, compact && { fontSize: 16 }]} numberOfLines={1}>{p.name}</Text>
-                  {state.server === side && !finished ? <View style={hs.ball} accessibilityLabel="Serving" /> : null}
-                </View>
+                {p.players && p.players.length > 1 ? (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                    {p.players.map((n, i) => {
+                      const serving = !finished && dbl?.server[0] === side && dbl.server[1] === i;
+                      return (
+                        <View key={i} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1 }}>
+                          {i > 0 ? <Text style={hs.slash}>/</Text> : null}
+                          <Text style={[hs.name, compact && { fontSize: 16 }, !serving && dbl?.server[0] === side && { color: C.inkSoft }]} numberOfLines={1}>{n}</Text>
+                          {serving ? <View style={hs.ball} accessibilityLabel={`${n} serving`} /> : null}
+                        </View>
+                      );
+                    })}
+                  </View>
+                ) : (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Text style={[hs.name, compact && { fontSize: 16 }]} numberOfLines={1}>{p.name}</Text>
+                    {state.server === side && !finished ? <View style={hs.ball} accessibilityLabel="Serving" /> : null}
+                  </View>
+                )}
                 {flagText(side) ? <Text style={hs.flag}>{flagText(side)}</Text> : null}
               </View>
               {state.sets.map(([a, b, tb], i) => {
@@ -83,6 +103,7 @@ const hs = StyleSheet.create({
   chip: { minWidth: 34, height: 28, borderRadius: 8, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
   chipText: { fontSize: 13, fontWeight: '900' },
   name: { fontSize: 18, fontWeight: '800', color: C.ink, flexShrink: 1 },
+  slash: { fontSize: 16, fontWeight: '700', color: C.faint },
   ball: { width: 12, height: 12, borderRadius: 6, backgroundColor: C.ball, borderWidth: 2, borderColor: '#9fb02a' },
   flag: { fontSize: 11, fontWeight: '900', color: C.amber, letterSpacing: 0.6, marginTop: 1 },
   set: { fontSize: 21, fontWeight: '700', color: C.faint, minWidth: 20, textAlign: 'center', fontVariant: ['tabular-nums'] },
