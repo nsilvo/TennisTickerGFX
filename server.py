@@ -6993,6 +6993,9 @@ def vmix_flat_row(match, sets_to_include=VMIX_SETS_PER_ROW, bios=None):
 
         # Courtside scoring detail (blank unless the match is scored on /score)
         "serve_number": str(match.get("serve_number") or "") if is_live else "",
+        # Doubles scored in the umpire app: the individual server / receiver of the next point
+        "serving_player": str(match.get("serving_player") or "") if is_live else "",
+        "receiving_player": str(match.get("receiving_player") or "") if is_live else "",
         "point_flag": str(match.get("point_flag") or "") if is_live else "",
         "result_note": str(match.get("result_note") or ""),
         # Where this row's data comes from: "manual" (scored on /score), "staged" (pre-loaded), "tennisticker"
