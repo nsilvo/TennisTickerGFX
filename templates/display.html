@@ -9,7 +9,32 @@
             --bg: #ffffff; --ink: #0f1f17; --muted: #5a6b61; --line: #dde5df;
             --court: #1f6f43; --court-dark: #164f30; --ball: #d7e84a; --win: #15803d;
             --font: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+            --row-bg: #f3f6f2; --p1: #1d5fb4; --p2: #c2410c; --pill-next: #eef2ef; --pill-live: #e4f4ea;
         }
+        html.dark { --bg: #0d110f; --ink: #eef3ef; --muted: #9fb0a6; --line: #26322b; --court: #1a5c38;
+                    --win: #4ade80; --row-bg: #151c18; --p1: #6aa8ff; --p2: #ff9a6a; --pill-next: #1b241f; --pill-live: #163322; }
+        html.dark .pts { background: #2f9e5f; }
+        html.dark tr.won .name::after { color: #0d110f; }
+        /* Statistics view */
+        .with-stats .name { font-size: 5.2vh; }
+        .with-stats .set { font-size: 5.6vh; min-width: 7vh; }
+        .with-stats .pts { font-size: 5.8vh; min-width: 11vh; }
+        .with-stats td { padding: 1.3vh 1vw; }
+        .with-stats .serve { width: 2.2vh; height: 2.2vh; }
+        .with-stats tr.won .name::after { font-size: 2vh; vertical-align: 1vh; }
+        .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 1.2vh 4vw; margin-top: 1vh; }
+        .stat { display: grid; grid-template-columns: 9vw 1fr 9vw; align-items: center; gap: 1.2vw; }
+        .stat .v { font-size: 3.8vh; font-weight: 800; font-variant-numeric: tabular-nums; }
+        .stat .v1 { text-align: right; color: var(--p1); }
+        .stat .v2 { text-align: left; color: var(--p2); }
+        .stat .mid { display: flex; flex-direction: column; gap: 0.7vh; }
+        .stat .label { text-align: center; font-size: 2.1vh; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+        .stat .bar { display: flex; height: 0.9vh; border-radius: 1vh; overflow: hidden; background: var(--row-bg); }
+        .stat .bar i:first-child { background: var(--p1); }
+        .stat .bar i:last-child { background: var(--p2); }
+        .stats-title { font-size: 2.4vh; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; color: var(--court);
+                       border-top: 0.3vh solid var(--line); padding-top: 1.6vh; }
+        html.dark .stats-title { color: var(--win); }
         * { box-sizing: border-box; }
         html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font-family: var(--font);
                      overflow: hidden; cursor: none; -webkit-font-smoothing: antialiased; }
@@ -41,10 +66,10 @@
         tr.lost .name { color: var(--muted); font-weight: 600; }
         .status { display: flex; align-items: center; gap: 1.6vw; font-size: 3.4vh; font-weight: 700; min-height: 6vh; }
         .pill { padding: 0.8vh 1.6vw; border-radius: 99px; text-transform: uppercase; letter-spacing: 0.08em; font-size: 2.6vh; }
-        .pill.live { background: #e4f4ea; color: var(--win); }
+        .pill.live { background: var(--pill-live); color: var(--win); }
         .pill.live::before { content: ""; display: inline-block; width: 1.4vh; height: 1.4vh; border-radius: 50%;
                              background: var(--win); margin-right: 0.8vw; vertical-align: 0.2vh; animation: pulse 1.4s infinite; }
-        .pill.next { background: #eef2ef; color: var(--muted); }
+        .pill.next { background: var(--pill-next); color: var(--muted); }
         .pill.done { background: var(--court); color: #fff; }
         .flag { font-size: 3.4vh; color: #b45309; }
         @keyframes pulse { 50% { opacity: 0.3; } }
@@ -62,11 +87,42 @@
 </div>
 <script>
 const COURT = {{ court | tojson }};
+// ?view=score (default) | stats (score + statistics) | rotate (score, then statistics, in turn)
+// ?theme=dark for a dark screen
+const PARAMS = new URLSearchParams(location.search);
+const VIEW = ['stats', 'rotate'].includes(PARAMS.get('view')) ? PARAMS.get('view') : 'score';
+if (PARAMS.get('theme') === 'dark') document.documentElement.classList.add('dark');
+const ROTATE_SCORE_MS = 30000, ROTATE_STATS_MS = 15000;
+let rotateShowStats = false, rotateTimer = null, lastRow = null;
+function scheduleRotate(){
+    clearTimeout(rotateTimer);
+    rotateTimer = setTimeout(() => { rotateShowStats = !rotateShowStats; render(lastRow); scheduleRotate(); },
+                             rotateShowStats ? ROTATE_STATS_MS : ROTATE_SCORE_MS);
+}
+if (VIEW === 'rotate') scheduleRotate();
+const STATS = [
+    ['Aces', 'aces'], ['Double faults', 'double_faults'],
+    ['1st serve in', 'first_serve_pct'], ['1st serve pts won', 'first_serve_won_pct'],
+    ['2nd serve pts won', 'second_serve_won_pct'], ['Return pts won', 'return_points_won_pct'],
+    ['Break points won', 'break_points'], ['Service games held', 'service_games'],
+    ['Winners', 'winners'], ['Unforced errors', 'unforced_errors'],
+    ['Total points won', 'points_won'], ['Longest points run', 'longest_run'],
+];
+const num = v => { const m = String(v ?? '').match(/^-?\d+/); return m ? +m[0] : 0; };
+function statsHTML(m){
+    return `<div class="stats-title">Match statistics</div><div class="stats">${STATS.map(([label, key]) => {
+        const a = m['p1_' + key] || '–', b = m['p2_' + key] || '–';
+        const na = num(a), nb = num(b), tot = na + nb, w = tot ? Math.round(na / tot * 100) : 50;
+        return `<div class="stat"><span class="v v1">${esc(a)}</span><div class="mid"><span class="label">${esc(label)}</span>
+            <div class="bar"><i style="width:${w}%"></i><i style="width:${100 - w}%"></i></div></div><span class="v v2">${esc(b)}</span></div>`;
+    }).join('')}</div>`;
+}
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const played = v => v !== undefined && v !== null && String(v).trim() !== '' && String(v).trim() !== '-';
 let lastOk = 0;
 
 function render(m){
+    lastRow = m;
     if (!m){
         document.getElementById('main').innerHTML = '<div class="idle">No match on this court right now.</div>';
         return;
@@ -95,10 +151,14 @@ function render(m){
     if (live) pill = `<span class="pill live">Live</span>${m.point_flag ? `<span class="flag">${esc(m.point_flag)}</span>` : ''}`;
     else if (status === 'COMPLETED') pill = `<span class="pill done">Final</span>${m.result_note ? `<span>${esc(m.result_note)}</span>` : ''}`;
     else pill = `<span class="pill next">Next match</span>${m.schedtime ? `<span>${esc(m.schedtime)}</span>` : ''}`;
-    document.getElementById('main').innerHTML = `
+    const showStats = m.stats_available && status !== 'UPCOMING' && (VIEW === 'stats' || (VIEW === 'rotate' && rotateShowStats));
+    const main = document.getElementById('main');
+    main.classList.toggle('with-stats', !!showStats);
+    main.innerHTML = `
         <div class="event">${esc(m.matchname || '')}</div>
         <table>${row(1)}${row(2)}</table>
-        <div class="status">${pill}</div>`;
+        <div class="status">${pill}</div>
+        ${showStats ? statsHTML(m) : ''}`;
 }
 
 async function tick(){

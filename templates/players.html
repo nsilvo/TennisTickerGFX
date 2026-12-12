@@ -8,6 +8,7 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
 <!DOCTYPE html>
 <html lang="en">
 <head>
+    {% include "_theme_head.html" %}
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Players</title>
@@ -24,7 +25,7 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
 body {
     font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     margin: 0; padding: 32px 16px 48px;
-    background: #f4f6f3;
+    background: var(--page-bg);
     color: var(--text-light); line-height: 1.5; min-height: 100vh;
 }
 .container { max-width: 1100px; margin: 0 auto; }
@@ -33,8 +34,8 @@ h1 { font-size: 1.5rem; }
 
 .nav-bar {
     position: sticky; top: 0; z-index: 1000;
-    background: linear-gradient(180deg, rgba(255,255,255,0.98) 0%, rgba(255,255,255,0.95) 50%, rgba(255,255,255,0.9) 100%);
-    border-bottom: 1px solid rgba(15,31,23,0.08);
+    background: linear-gradient(180deg, rgba(var(--panel-rgb),0.98) 0%, rgba(var(--panel-rgb),0.95) 50%, rgba(var(--panel-rgb),0.9) 100%);
+    border-bottom: 1px solid rgba(var(--ink-rgb),0.08);
     margin: -32px -16px 32px -16px; padding: 12px 16px;
 }
 .nav-content { max-width: 1280px; margin: 0 auto; display: flex; align-items: center; gap: 24px; flex-wrap: wrap; }
@@ -45,15 +46,15 @@ h1 { font-size: 1.5rem; }
     font-size: 0.85rem; font-weight: 500; text-transform: uppercase; letter-spacing: 0.08em;
     text-decoration: none; color: var(--muted-text); border: 1px solid transparent; transition: all 0.15s ease;
 }
-.nav-links a:hover { color: var(--text-light); background: rgba(15,31,23,0.08); border-color: rgba(15,31,23,0.15); }
+.nav-links a:hover { color: var(--text-light); background: rgba(var(--ink-rgb),0.08); border-color: rgba(var(--ink-rgb),0.15); }
 .nav-links a.active { color: var(--test-color); background: rgba(31,111,67,0.16); border-color: rgba(31,111,67,0.5); }
 
 .layout { display: grid; grid-template-columns: 340px 1fr; gap: 20px; align-items: start; }
 @media (max-width: 860px){ .layout { grid-template-columns: 1fr; } }
 
 .card {
-    background: rgba(255,255,255,0.9); border: 1px solid var(--border-soft); border-radius: 12px;
-    padding: 20px; box-shadow: 0 10px 30px rgba(15,31,23,0.0875);
+    background: rgba(var(--panel-rgb),0.9); border: 1px solid var(--border-soft); border-radius: 12px;
+    padding: 20px; box-shadow: 0 10px 30px rgba(var(--ink-rgb),0.0875);
 }
 .hint { font-size: 0.84rem; color: var(--muted-text); }
 
@@ -63,7 +64,7 @@ h1 { font-size: 1.5rem; }
 
 #player-search {
     width: 100%; padding: 9px 12px; border-radius: 8px; margin-bottom: 12px;
-    background: rgba(15,31,23,0.04); border: 1px solid var(--border-soft); color: var(--text-light);
+    background: rgba(var(--ink-rgb),0.04); border: 1px solid var(--border-soft); color: var(--text-light);
     font-size: 0.92rem;
 }
 .player-list { max-height: 60vh; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
@@ -72,17 +73,17 @@ h1 { font-size: 1.5rem; }
     padding: 7px 10px; border-radius: 8px; cursor: pointer; border: 1px solid transparent;
     font-size: 0.9rem;
 }
-.player-item:hover { background: rgba(15,31,23,0.06); }
+.player-item:hover { background: rgba(var(--ink-rgb),0.06); }
 .player-item.selected { background: rgba(31,111,67,0.12); border-color: rgba(31,111,67,0.45); }
 .player-item .country { font-size: 0.72rem; color: var(--muted-text); }
-.bio-dot { width: 8px; height: 8px; border-radius: 50%; background: rgba(15,31,23,0.15); flex: 0 0 8px; }
+.bio-dot { width: 8px; height: 8px; border-radius: 50%; background: rgba(var(--ink-rgb),0.15); flex: 0 0 8px; }
 .bio-dot.has { background: var(--success-color); }
 
 label { display: block; font-size: 0.74rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted-text); margin: 12px 0 4px; }
 .label-hint { font-weight: 400; text-transform: none; letter-spacing: 0; }
 input[type=text], textarea {
     width: 100%; padding: 9px 12px; border-radius: 8px;
-    background: rgba(15,31,23,0.04); border: 1px solid var(--border-soft); color: var(--text-light);
+    background: rgba(var(--ink-rgb),0.04); border: 1px solid var(--border-soft); color: var(--text-light);
     font-size: 0.92rem; font-family: inherit;
 }
 textarea { min-height: 80px; resize: vertical; }
@@ -95,12 +96,12 @@ textarea { min-height: 80px; resize: vertical; }
 }
 .btn:hover { background: rgba(31,111,67,0.3); }
 .api-line { margin-top: 14px; font-size: 0.78rem; color: var(--muted-text); word-break: break-all; }
-.api-line a { color: #1d4ed8; text-decoration: none; }
+.api-line a { color: var(--link); text-decoration: none; }
 .api-line a:hover { text-decoration: underline; }
 
 .bulk-card { margin-top: 20px; }
 .dup-card { margin-bottom: 20px; border-color: rgba(31,111,67,0.45); }
-.dup-group { border-top: 1px solid rgba(15,31,23,0.08); padding: 10px 0; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+.dup-group { border-top: 1px solid rgba(var(--ink-rgb),0.08); padding: 10px 0; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
 .dup-names { display: flex; flex-wrap: wrap; gap: 6px 16px; }
 .dup-name { font-weight: 600; }
 .dup-name .country { font-size: 0.72rem; color: var(--muted-text); font-weight: 400; }
@@ -108,7 +109,7 @@ textarea { min-height: 80px; resize: vertical; }
 .dup-actions form { margin: 0; }
 .btn.small { margin-top: 0; padding: 6px 12px; font-size: 0.72rem; }
 .btn.ghost { border-color: var(--border-soft); background: transparent; color: var(--muted-text); }
-.link-panel { margin-top: 18px; border-top: 1px solid rgba(15,31,23,0.08); padding-top: 6px; }
+.link-panel { margin-top: 18px; border-top: 1px solid rgba(var(--ink-rgb),0.08); padding-top: 6px; }
 .alias { display: inline-flex; align-items: center; gap: 8px; margin: 4px 8px 4px 0; padding: 3px 4px 3px 10px; border-radius: 999px; border: 1px solid var(--border-soft); font-size: 0.82rem; }
 .alias form { margin: 0; }
 .alias button { background: none; border: 0; color: var(--error-color); cursor: pointer; font-size: 0.78rem; }

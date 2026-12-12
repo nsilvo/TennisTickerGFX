@@ -485,8 +485,24 @@ def stats(state):
             "service_games_won": sum(1 for e in service_games if e["gw"] == s),
             "service_games": len(service_games),
             "penalties_received": sum(1 for e in log if e["w"] == o and e["t"] == "penalty"),
+            "service_points_won": sum(1 for e in served if e["w"] == s),
+            "service_points_won_pct": _pct(sum(1 for e in served if e["w"] == s), len(served)),
+            "return_points": sum(1 for e in log if e["srv"] == o and e["t"] != "penalty"),
+            "return_points_won": sum(1 for e in log if e["srv"] == o and e["t"] != "penalty" and e["w"] == s),
+            "return_points_won_pct": _pct(sum(1 for e in log if e["srv"] == o and e["t"] != "penalty" and e["w"] == s),
+                                          sum(1 for e in log if e["srv"] == o and e["t"] != "penalty")),
+            "longest_run": _longest_run(log, s),
+            "last_10": sum(1 for e in log[-10:] if e["w"] == s),
         }
     return out
+
+
+def _longest_run(log, side):
+    best = run = 0
+    for e in log:
+        run = run + 1 if e["w"] == side else 0
+        best = max(best, run)
+    return best
 
 
 def _simulate(state, side):

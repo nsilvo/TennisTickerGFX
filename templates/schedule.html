@@ -9,6 +9,7 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
 <!DOCTYPE html>
 <html lang="en">
 <head>
+    {% include "_theme_head.html" %}
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Schedule</title>
@@ -27,7 +28,7 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
 body {
     font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     margin: 0; padding: 32px 16px 48px;
-    background: #f4f6f3;
+    background: var(--page-bg);
     color: var(--text-light); line-height: 1.5; min-height: 100vh;
 }
 .container { max-width: 1600px; margin: 0 auto; }
@@ -36,8 +37,8 @@ h1 { font-size: 1.5rem; }
 
 .nav-bar {
     position: sticky; top: 0; z-index: 1000;
-    background: linear-gradient(180deg, rgba(255,255,255,0.98) 0%, rgba(255,255,255,0.95) 50%, rgba(255,255,255,0.9) 100%);
-    border-bottom: 1px solid rgba(15,31,23,0.08);
+    background: linear-gradient(180deg, rgba(var(--panel-rgb),0.98) 0%, rgba(var(--panel-rgb),0.95) 50%, rgba(var(--panel-rgb),0.9) 100%);
+    border-bottom: 1px solid rgba(var(--ink-rgb),0.08);
     margin: -32px -16px 32px -16px; padding: 12px 16px;
 }
 .nav-content { max-width: 1280px; margin: 0 auto; display: flex; align-items: center; gap: 24px; flex-wrap: wrap; }
@@ -48,11 +49,11 @@ h1 { font-size: 1.5rem; }
     font-size: 0.85rem; font-weight: 500; text-transform: uppercase; letter-spacing: 0.08em;
     text-decoration: none; color: var(--muted-text); border: 1px solid transparent; transition: all 0.15s ease;
 }
-.nav-links a:hover { color: var(--text-light); background: rgba(15,31,23,0.08); border-color: rgba(15,31,23,0.15); }
+.nav-links a:hover { color: var(--text-light); background: rgba(var(--ink-rgb),0.08); border-color: rgba(var(--ink-rgb),0.15); }
 .nav-links a.active { color: var(--test-color); background: rgba(31,111,67,0.16); border-color: rgba(31,111,67,0.5); }
 
 .hint { font-size: 0.84rem; color: var(--muted-text); }
-.hint a, .hint code { color: #1d4ed8; }
+.hint a, .hint code { color: var(--link); }
 .notice { padding: 10px 14px; border-radius: 8px; margin: 10px 0; font-size: 0.9rem; }
 .notice.success { background: rgba(22,163,74,0.14); border: 1px solid rgba(22,163,74,0.5); color: var(--success-color); }
 .notice.error { background: rgba(220,38,38,0.14); border: 1px solid rgba(220,38,38,0.5); color: var(--error-color); }
@@ -60,13 +61,13 @@ h1 { font-size: 1.5rem; }
 .toolbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 16px 0; }
 .day-tabs { display: inline-flex; border: 1px solid var(--border-soft); border-radius: 999px; overflow: hidden; flex-wrap: wrap; }
 .day-tab {
-    padding: 6px 14px; cursor: pointer; border: 0; background: rgba(255,255,255,0.9); color: var(--muted-text);
+    padding: 6px 14px; cursor: pointer; border: 0; background: rgba(var(--panel-rgb),0.9); color: var(--muted-text);
     font-size: 0.8rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
 }
 .day-tab + .day-tab { border-left: 1px solid var(--border-soft); }
 .day-tab.active { color: var(--test-color); background: rgba(31,111,67,0.16); }
 select, input[type=text], input[type=time] {
-    padding: 6px 10px; border-radius: 8px; background: rgba(15,31,23,0.04); color: var(--text-light);
+    padding: 6px 10px; border-radius: 8px; background: rgba(var(--ink-rgb),0.04); color: var(--text-light);
     border: 1px solid var(--border-soft); font-size: 0.85rem; font-family: inherit;
 }
 label.check { display: inline-flex; gap: 6px; align-items: center; font-size: 0.85rem; color: var(--muted-text); }
@@ -83,14 +84,14 @@ label.check { display: inline-flex; gap: 6px; align-items: center; font-size: 0.
 
 .board { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr)); gap: 16px; align-items: start; }
 .court {
-    background: rgba(255,255,255,0.9); border: 1px solid var(--border-soft); border-radius: 12px;
-    padding: 14px 16px; box-shadow: 0 10px 30px rgba(15,31,23,0.0875);
+    background: rgba(var(--panel-rgb),0.9); border: 1px solid var(--border-soft); border-radius: 12px;
+    padding: 14px 16px; box-shadow: 0 10px 30px rgba(var(--ink-rgb),0.0875);
 }
 .court-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
 .court-head h2 { font-size: 1rem; color: var(--test-color); margin: 0; }
 .court-head .sub { font-size: 0.74rem; color: var(--muted-text); }
-.court-head a { color: #1d4ed8; font-size: 0.72rem; text-decoration: none; }
-.item { border-top: 1px solid rgba(15,31,23,0.07); padding: 8px 0; display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 10px; }
+.court-head a { color: var(--link); font-size: 0.72rem; text-decoration: none; }
+.item { border-top: 1px solid rgba(var(--ink-rgb),0.07); padding: 8px 0; display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 10px; }
 .item.done { opacity: 0.55; }
 .item-time { font-weight: 700; font-variant-numeric: tabular-nums; font-size: 0.9rem; }
 .item-event { font-size: 0.72rem; color: var(--muted-text); text-transform: uppercase; letter-spacing: 0.06em; }
@@ -105,7 +106,7 @@ label.check { display: inline-flex; gap: 6px; align-items: center; font-size: 0.
 .badge.LIVE { color: var(--success-color); border-color: rgba(22,163,74,0.6); background: rgba(22,163,74,0.12); }
 .badge.UPCOMING { color: var(--test-color); border-color: rgba(31,111,67,0.5); background: rgba(31,111,67,0.1); }
 .badge.staged { color: var(--staged-color); border-color: rgba(124,58,237,0.6); background: rgba(160,120,255,0.12); }
-.badge.tt { color: #1d4ed8; border-color: rgba(138,180,255,0.5); }
+.badge.tt { color: var(--link); border-color: rgba(138,180,255,0.5); }
 .score { font-variant-numeric: tabular-nums; font-weight: 700; }
 .stage-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 6px; padding: 8px; border-radius: 8px; background: rgba(160,120,255,0.08); }
 .stage-form input[type=text] { width: 140px; }

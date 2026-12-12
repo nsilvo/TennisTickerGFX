@@ -1,0 +1,85 @@
+/*
+ * theme.css - light (default, white tennis) and dark palettes for every page.
+ * Pages use these variables; <html data-theme="dark"> switches the whole palette.
+ * The choice is stored per device (localStorage "tt-theme"); see templates/_theme_head.html.
+ */
+:root {
+    --ink-rgb: 15, 31, 23;
+    --panel-rgb: 255, 255, 255;
+    --ink: #0f1f17;
+    --panel: #ffffff;
+    --page-bg: #f4f6f3;
+    --head-a: #f3f6f2;
+    --head-b: #e6f0e9;
+    --link: #1d4ed8;
+    --bad-text: #b91c1c;
+    --violet: #6d28d9;
+    --slate: #334155;
+}
+
+html[data-theme="dark"] {
+    color-scheme: dark;
+    --ink-rgb: 232, 239, 233;
+    --panel-rgb: 22, 27, 24;
+    --ink: #e8efe9;
+    --panel: #161b18;
+    --page-bg: #0d110f;
+    --head-a: #17201b;
+    --head-b: #1b2a21;
+    --link: #8ab4ff;
+    --bad-text: #ff8a95;
+    --violet: #c8b3ff;
+    --slate: #cbd5e1;
+
+    /* classic pages */
+    --background-dark: #0d110f;
+    --surface-dark: #161b18;
+    --surface-elevated: #1e2621;
+    --text-light: #e8efe9;
+    --muted-text: #9fb0a6;
+    --primary-accent: #34a36a;
+    --primary-accent-soft: rgba(74, 222, 128, 0.14);
+    --success-color: #4ade80;
+    --error-color: #ff6b6b;
+    --test-color: #6ee7a0;
+    --gold: #6ee7a0;
+    --border-soft: #2a352e;
+    --flash-color: #1d3a2a;
+    --staged-color: #c8b3ff;
+    --serve: #d7e84a;
+    --serve-color: #d7e84a;
+    --p1-color: #6aa8ff;
+    --p2-color: #ff9a6a;
+    --s1: #6aa8ff;
+    --s2: #ff9a6a;
+    --muted: #9fb0a6;
+    --green: #4ade80;
+    --red: #ff6b6b;
+
+    /* ui.css pages */
+    --bg: #0d110f;
+    --surface: #161b18;
+    --surface-2: #1e2621;
+    --border: #2a352e;
+    --border-strong: #3a4a40;
+    --text: #e8efe9;
+    --text-muted: #9fb0a6;
+    --text-faint: #6f8077;
+    --accent: #2f9e5f;
+    --accent-hover: #37b26c;
+    --accent-soft: rgba(74, 222, 128, 0.14);
+    --success: #4ade80;
+    --success-soft: rgba(74, 222, 128, 0.12);
+    --warning: #fbbf24;
+    --warning-soft: rgba(251, 191, 36, 0.12);
+    --danger: #ff6b6b;
+    --danger-soft: rgba(255, 107, 107, 0.12);
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.3);
+}
+
+/* Menu switch (rendered by the shared navigation) */
+.theme-toggle {
+    font: inherit; font-size: 0.85em; cursor: pointer; border-radius: 999px; padding: 4px 12px;
+    border: 1px solid rgba(var(--ink-rgb), 0.18); background: transparent; color: inherit; white-space: nowrap;
+}
+.theme-toggle:hover { background: rgba(var(--ink-rgb), 0.06); }

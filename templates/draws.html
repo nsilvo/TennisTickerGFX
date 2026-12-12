@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    {% include "_theme_head.html" %}
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Draws{% if tournament %} · {{ tournament }}{% endif %}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/ui.css') }}">
+    <style>
+        .dr-tabs { margin-bottom: 18px; max-width: 720px; }
+        .dr-event h2 { font-size: 1.15rem; margin: 6px 0 14px; }
+        .dr-stage { font-size: 0.78rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+                    color: var(--text-muted); margin: 22px 0 10px; }
+        .dr-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 14px; }
+        .dr-group h3 { margin: 0 0 10px; font-size: 1rem; display: flex; align-items: center; gap: 8px; }
+        .dr-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 0.92rem; }
+        .dr-table th { font-size: 0.7rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted);
+                       font-weight: 600; text-align: center; padding: 6px 4px; border-bottom: 1px solid var(--border); }
+        .dr-table th:nth-child(2) { text-align: left; }
+        .dr-table td { padding: 8px 4px; text-align: center; border-bottom: 1px solid var(--border); }
+        .dr-table td.nm { text-align: left; font-weight: 600; }
+        .dr-table td.pts { font-weight: 800; color: var(--accent); }
+        .dr-table tr.q td.pos { color: #fff; }
+        .dr-table tr.q td.pos span { background: var(--accent); }
+        .dr-table td.pos span { display: inline-block; min-width: 22px; padding: 1px 0; border-radius: 6px;
+                                background: var(--surface-2); font-weight: 700; }
+        .seed { color: var(--text-faint); font-weight: 500; font-size: 0.8em; margin-left: 4px; }
+        .form { display: inline-flex; gap: 3px; }
+        .form i { font-style: normal; width: 18px; height: 18px; border-radius: 50%; font-size: 0.66rem; font-weight: 800;
+                  display: inline-flex; align-items: center; justify-content: center; color: #fff; background: var(--text-faint); }
+        .form i.W { background: var(--success); }
+        .form i.L { background: var(--danger); }
+        .dr-matches { margin-top: 10px; font-size: 0.86rem; }
+        .dr-matches summary { cursor: pointer; color: var(--text-muted); font-size: 0.82rem; }
+        .dr-mrow { display: grid; grid-template-columns: 1fr auto; gap: 8px; padding: 5px 0; border-bottom: 1px dashed var(--border); }
+        .dr-mrow .w { font-weight: 700; }
+        .dr-mrow .sc { font-variant-numeric: tabular-nums; color: var(--text-muted); white-space: nowrap; }
+        .live-chip { font-size: 0.68rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--success);
+                     background: var(--success-soft); border-radius: 999px; padding: 2px 8px; }
+        .live-chip::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--success);
+                             margin-right: 5px; vertical-align: 1px; animation: pulse 1.4s infinite; }
+        @keyframes pulse { 50% { opacity: 0.3; } }
+
+        /* Knockout bracket */
+        .bracket { display: flex; gap: 0; overflow-x: auto; padding: 6px 2px 14px; }
+        .b-round { display: flex; flex-direction: column; min-width: 270px; }
+        .b-round h4 { margin: 0 0 10px; text-align: center; font-size: 0.75rem; letter-spacing: 0.08em;
+                      text-transform: uppercase; color: var(--text-muted); }
+        .b-col { flex: 1; display: flex; flex-direction: column; justify-content: space-around; gap: 14px; padding: 0 22px; position: relative; }
+        .b-match { position: relative; background: var(--surface); border: 1px solid var(--border); border-radius: 9px;
+                   box-shadow: var(--shadow); overflow: visible; }
+        .b-round:not(:last-child) .b-match::after { content: ""; position: absolute; right: -23px; top: 50%; width: 22px;
+                   border-top: 2px solid var(--border-strong); }
+        .b-round:not(:first-child) .b-match::before { content: ""; position: absolute; left: -23px; top: 50%; width: 22px;
+                   border-top: 2px solid var(--border-strong); }
+        .b-side { display: flex; align-items: center; gap: 8px; padding: 8px 10px; font-size: 0.92rem; }
+        .b-side + .b-side { border-top: 1px solid var(--border); }
+        .b-side .n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .b-side.won .n { font-weight: 700; }
+        .b-side.lost { color: var(--text-muted); }
+        .b-side .s { display: flex; gap: 6px; font-variant-numeric: tabular-nums; font-weight: 600; }
+        .b-side.won .s { color: var(--accent); }
+        .b-side .tbc { color: var(--text-faint); font-style: italic; }
+        .b-match.live { border-color: var(--success); box-shadow: 0 0 0 3px var(--success-soft); }
+        .b-live { font-size: 0.75rem; color: var(--success); padding: 4px 10px 6px; border-top: 1px solid var(--border);
+                  display: flex; justify-content: space-between; gap: 8px; }
+        .champion { margin-top: 6px; text-align: center; font-weight: 800; color: var(--accent); }
+        .dr-empty { color: var(--text-muted); padding: 30px 0; }
+
+        /* TV mode */
+        body.tv .ui-topbar, body.tv .dr-tabs, body.tv .ui-page-head p, body.tv .dr-actions { display: none; }
+        body.tv { cursor: none; }
+        body.tv .ui-page { max-width: none; padding: 2.4vh 3vw; }
+        body.tv .ui-page-head h1 { font-size: 3.4vh; }
+        body.tv .dr-table, body.tv .b-side { font-size: 1.8vh; }
+        body.tv .b-round { min-width: 22vw; }
+    </style>
+</head>
+<body class="{{ 'tv' if tv else '' }}">
+<header class="ui-topbar">
+    <span class="ui-brand">Scores<small>Draws</small></span>
+    {% from "_nav.html" import ui_nav with context %}
+    <nav class="ui-nav">{{ ui_nav() }}
+    </nav>
+</header>
+<main class="ui-page" style="max-width:1500px">
+    <div class="ui-page-head">
+        <div>
+            <h1 id="title">{{ tournament or 'Draws' }}</h1>
+            <p>Draws and group tables from LTA, with matches in progress highlighted. Updated automatically.
+               <span id="updated" class="ui-faint"></span></p>
+        </div>
+        <div class="dr-actions" style="display:flex;gap:8px">
+            <a class="ui-btn" id="tv-link" href="/draws?tv=1" target="_blank" rel="noopener">Full-screen display</a>
+            <a class="ui-btn" id="lta-link" href="#" target="_blank" rel="noopener" hidden>On LTA ↗</a>
+        </div>
+    </div>
+    <div class="ui-segment dr-tabs" id="tabs"></div>
+    <div id="content"><div class="dr-empty">Loading draws…</div></div>
+</main>
+<script>
+const TV = document.body.classList.contains('tv');
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let data = null, current = localStorage.getItem('draws-event') || '', tvIndex = 0;
+
+const sideName = side => side && side.length ? side.map(p => esc(p.name) + (p.seed ? `<span class="seed">[${esc(p.seed.split('/')[0].split(',')[0])}]</span>` : '')).join(' / ')
+                                             : '<span class="tbc">TBC</span>';
+function bracketHTML(d){
+    const rounds = d.rounds || [];
+    if (!rounds.length) return '<div class="dr-empty">Draw not published yet.</div>';
+    const last = rounds[rounds.length - 1];
+    const final = last && last.matches[0];
+    const champ = final && final.winner ? sideName(final.sides[final.winner - 1]) : '';
+    return `<div class="bracket">${rounds.map(r => `<div class="b-round"><h4>${esc(r.name)}</h4><div class="b-col">
+        ${r.matches.map(m => {
+            const side = i => {
+                const cls = m.winner ? (m.winner === i ? 'won' : 'lost') : '';
+                const s = (m.sets || []).map(x => `<span>${x[i - 1]}</span>`).join('');
+                return `<div class="b-side ${cls}"><span class="n">${sideName(m.sides[i - 1])}</span><span class="s">${s}</span></div>`;
+            };
+            const live = m.live ? `<div class="b-live"><span class="live-chip">Live</span><span>${esc(m.live.court)} · ${esc(m.live.score || '')}
+                ${m.live.points && (m.live.points[0] || m.live.points[1]) ? ` (${esc(m.live.points[0])}-${esc(m.live.points[1])})` : ''}</span></div>` : '';
+            return `<div class="b-match${m.live ? ' live' : ''}">${side(1)}${side(2)}${live}</div>`;
+        }).join('')}</div></div>`).join('')}
+        ${champ ? `<div class="b-round"><h4>Winner</h4><div class="b-col"><div class="champion">${champ}</div></div></div>` : ''}</div>`;
+}
+function groupHTML(d, qualifiers){
+    const rows = d.standings || [];
+    const live = (d.live || []).length ? `<span class="live-chip">${d.live.length} live</span>` : '';
+    const table = rows.length ? `<table class="dr-table"><thead><tr><th>#</th><th>Player</th><th>P</th><th>W</th><th>L</th>
+        <th>Sets</th><th>Games</th><th>Form</th><th>Pts</th></tr></thead><tbody>${rows.map((r, i) => `
+        <tr class="${i < qualifiers ? 'q' : ''}"><td class="pos"><span>${esc(r.pos || i + 1)}</span></td>
+        <td class="nm">${esc(r.name)}${r.seed ? `<span class="seed">[${esc(r.seed.split('/')[0].split(',')[0])}]</span>` : ''}</td>
+        <td>${esc(r.played)}</td><td>${esc(r.won)}</td><td>${esc(r.lost)}</td><td>${esc(r.sets)}</td><td>${esc(r.games)}</td>
+        <td><span class="form">${(r.form || []).slice(0, 5).map(f => `<i class="${f}">${f}</i>`).join('')}</span></td>
+        <td class="pts">${esc(r.points)}</td></tr>`).join('')}</tbody></table>` : '<div class="dr-empty">No standings yet.</div>';
+    const ms = d.matches || [];
+    const list = ms.length ? `<details class="dr-matches"${TV ? '' : ''}><summary>${ms.filter(m => m.winner).length} of ${ms.length} group matches played</summary>
+        ${ms.map(m => `<div class="dr-mrow"><span><span class="${m.winner === 1 ? 'w' : ''}">${esc(m.p1)}</span> v
+            <span class="${m.winner === 2 ? 'w' : ''}">${esc(m.p2)}</span></span>
+            <span class="sc">${m.sets.length ? m.sets.map(s => s.join('-')).join(' ') : esc([m.date.slice(5), m.time].filter(Boolean).join(' '))}</span></div>`).join('')}
+        </details>` : '';
+    return `<div class="ui-card dr-group"><h3>${esc(d.name.split(' - ').slice(1).join(' - ') || d.name)} ${live}</h3>${table}${list}</div>`;
+}
+function eventHTML(ev){
+    const groups = ev.draws.filter(d => d.type === 'round_robin');
+    const knockouts = ev.draws.filter(d => d.type !== 'round_robin');
+    // Players going through from each group: the knockout's first round has 2 per group when sizes match
+    const firstRound = knockouts[0] && knockouts[0].rounds && knockouts[0].rounds[0];
+    const slots = firstRound ? firstRound.matches.length * 2 : 0;
+    const qualifiers = groups.length && slots ? Math.max(1, Math.floor(slots / groups.length)) : 0;
+    let html = `<section class="dr-event"><h2>${esc(ev.event)}</h2>`;
+    if (groups.length) html += `<div class="dr-stage">Group stage${qualifiers ? ` · top ${qualifiers} in each group go through` : ''}</div>
+        <div class="dr-groups">${groups.map(g => groupHTML(g, qualifiers)).join('')}</div>`;
+    knockouts.forEach(k => {
+        html += `<div class="dr-stage">${esc(k.stage && k.stage.toLowerCase() !== 'main draw' ? k.stage : 'Knockout')} · ${esc(k.name)}</div>
+            <div class="ui-card">${bracketHTML(k)}</div>`;
+    });
+    return html + '</section>';
+}
+function render(){
+    if (!data) return;
+    const events = data.events || [];
+    if (!events.length){
+        $('content').innerHTML = `<div class="dr-empty">No draws yet. ${data.error ? esc(data.error) : 'They appear once an LTA tournament is set on Config.'}</div>`;
+        $('tabs').hidden = true;
+        return;
+    }
+    if (!events.some(e => e.event === current)) current = events[0].event;
+    if (TV) current = events[tvIndex % events.length].event;
+    $('tabs').hidden = events.length < 2;
+    $('tabs').innerHTML = events.map(e => `<a href="#" data-ev="${esc(e.event)}" class="${e.event === current ? 'on' : ''}">${esc(e.event)}</a>`).join('');
+    $('content').innerHTML = eventHTML(events.find(e => e.event === current));
+    if (data.tournament) $('title').textContent = data.tournament;
+    $('updated').textContent = data.fetched_at ? `Draws from LTA at ${new Date(data.fetched_at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.` : '';
+    if (data.lta_url){ $('lta-link').href = data.lta_url; $('lta-link').hidden = false; }
+}
+async function load(){
+    try { data = await (await fetch('/api/v1/draws', { cache: 'no-store' })).json(); render(); } catch(e){}
+}
+$('tabs').addEventListener('click', ev => {
+    const a = ev.target.closest('[data-ev]');
+    if (!a) return;
+    ev.preventDefault(); current = a.dataset.ev; localStorage.setItem('draws-event', current); render();
+});
+load();
+setInterval(load, 15000);
+if (TV) setInterval(() => { tvIndex++; render(); }, 20000);   // full-screen display cycles through the events
+</script>
+</body>
+</html>

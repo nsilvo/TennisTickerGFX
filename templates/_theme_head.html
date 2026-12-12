@@ -1,0 +1,20 @@
+{# Include first in <head>: applies the saved light/dark choice before the page paints. #}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/theme.css') }}">
+<script>
+(function(){
+    try { var q = new URLSearchParams(location.search).get('theme'); if (q === 'dark' || q === 'light') localStorage.setItem('tt-theme', q); var t = localStorage.getItem('tt-theme'); if (t === 'dark') document.documentElement.setAttribute('data-theme', 'dark'); } catch(e){}
+    window.ttToggleTheme = function(){
+        var dark = document.documentElement.getAttribute('data-theme') !== 'dark';
+        if (dark) document.documentElement.setAttribute('data-theme', 'dark');
+        else document.documentElement.removeAttribute('data-theme');
+        try { localStorage.setItem('tt-theme', dark ? 'dark' : 'light'); } catch(e){}
+        document.querySelectorAll('.theme-toggle').forEach(function(b){ b.textContent = dark ? 'Light mode' : 'Dark mode'; });
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute('content', dark ? '#0d110f' : '#ffffff');
+    };
+    document.addEventListener('DOMContentLoaded', function(){
+        var dark = document.documentElement.getAttribute('data-theme') === 'dark';
+        document.querySelectorAll('.theme-toggle').forEach(function(b){ b.textContent = dark ? 'Light mode' : 'Dark mode'; });
+    });
+})();
+</script>

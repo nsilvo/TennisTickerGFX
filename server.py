@@ -1460,6 +1460,7 @@ def load_persisted_settings(mgr):
             TT_CONTRACT = saved_contract
 
     load_lta_schedule(mgr)
+    load_lta_draws(mgr)
     print(f"Settings loaded: tournament={CURRENT_TOURNAMENT_ID}, userid={TT_USERID}, contract={TT_CONTRACT}, "
           f"match filter={MATCH_TOURNID_FILTER or 'all'}, "
           f"TennisTicker polling={'on' if FEED_POLLING_ENABLED else 'PAUSED'}, "
@@ -2985,6 +2986,23 @@ def overview_page():
     if overview_actor() is None:
         return redirect(url_for('scorer_login', next='/overview'))
     return render_template('overview.html', tournament=lta_schedule.get('tournament_name') or '')
+
+
+@app.route('/draws')
+def draws_page():
+    """Tournament draws: knockout brackets and group standings, live (?tv=1 for a full-screen display)."""
+    return render_template('draws.html', tournament=lta_schedule.get('tournament_name') or '',
+                           tv=request.args.get('tv') == '1')
+
+
+@app.route('/api/v1/draws', methods=['GET'])
+def api_draws():
+    if request.args.get('refresh') == '1' and session.get('admin_authenticated'):
+        Thread(target=refresh_lta_draws, daemon=True).start()
+    return jsonify({"tournament": lta_schedule.get('tournament_name') or '', "fetched_at": lta_draws.get("fetched_at"),
+                    "error": lta_draws.get("error") or "", "events": lta_draws_view(),
+                    "lta_url": f"{LTA_BASE}/sport/draws.aspx?id={lta_draws['tournament_id']}"
+                    if lta_draws.get("tournament_id") else ""})
 
 
 @app.route('/display')
@@ -5508,6 +5526,188 @@ def lta_schedule_tick():
     """Periodic background refresh (from the scraper loop's scheduler)."""
     if lta_schedule.get("tournament_id"):
         Thread(target=refresh_lta_schedule, daemon=True).start()
+        if (lta_draws.get("tournament_id") != lta_schedule["tournament_id"]
+                or time.time() - (lta_draws.get("fetched_at") or 0) >= LTA_DRAWS_REFRESH_SECONDS):
+            Thread(target=refresh_lta_draws, daemon=True).start()
+
+
+# --------------------------------------------------------------------
+# LTA draws: knockout brackets and round-robin groups for the draw page
+# --------------------------------------------------------------------
+LTA_DRAWS_REFRESH_SECONDS = 10 * 60
+lta_draws = {"tournament_id": "", "fetched_at": 0, "error": "", "draws": []}
+_lta_draws_lock = Lock()
+
+
+def load_lta_draws(mgr):
+    try:
+        saved = json.loads(mgr.get_setting("lta_draws") or "{}")
+        if isinstance(saved, dict) and isinstance(saved.get("draws"), list):
+            lta_draws.update(saved)
+    except (ValueError, TypeError):
+        pass
+
+
+def _lta_side_players(row_html):
+    players = []
+    for pid, name in re.findall(r'player=(\d+)"[^>]*><span class="nav-link__value">([^<]+)</span>', row_html):
+        name, seed = _split_seed(_lta_text(name))
+        players.append({"id": pid, "name": name, "seed": seed})
+    if not players and re.search(r'>\s*Bye\s*<', row_html):
+        players.append({"id": "", "name": "Bye", "seed": ""})
+    return players
+
+
+def _lta_result_sets(block):
+    result = block.split('match__result', 1)[-1] if 'match__result' in block else ""
+    sets = []
+    for cells in re.findall(r'<ul class="points">(.*?)</ul>', result, re.S):
+        nums = [int(x) for x in re.findall(r'points__cell[^"]*">\s*(\d+)', cells)]
+        if len(nums) == 2:
+            sets.append(nums)
+    return sets
+
+
+def parse_lta_bracket(html):
+    """Knockout draw -> [{"name": round name, "matches": [{"sides", "winner", "sets", "note"}]}]."""
+    names = [_lta_text(x) for x in re.findall(r'js-subheading">(.*?)</div>', html, re.S)]
+    rounds = []
+    for n, slide in enumerate(re.split(r'<swiper-slide[^>]*>', html)[1:]):
+        slide = slide.split('</swiper-slide>')[0]
+        matches = []
+        for block in re.split(r'<div class="match">', slide)[1:]:
+            body = block.split('match__row-wrapper', 1)[-1].split('match__result', 1)[0]
+            parts = re.split(r'<div class="match__row( has-won)?\s*">', body)
+            sides, winner = [], 0
+            for i, (won, row) in enumerate(zip(parts[1::2], parts[2::2]), start=1):
+                if i > 2:
+                    break
+                if won:
+                    winner = i
+                sides.append(_lta_side_players(row))
+            while len(sides) < 2:
+                sides.append([])
+            # LTA shows "Bye" in slots not filled yet (e.g. waiting for the groups); a real bye has a player opposite
+            if all(len(s) == 1 and s[0]["name"] == "Bye" for s in sides):
+                sides = [[], []]
+            note = ""
+            nm = re.search(r'match__message[^>]*>([^<]+)<', block)
+            if nm:
+                note = _lta_text(nm.group(1))
+            matches.append({"sides": sides, "winner": winner, "sets": _lta_result_sets(block), "note": note})
+        rounds.append({"name": names[n] if n < len(names) else f"Round {n + 1}", "matches": matches})
+    return rounds
+
+
+def parse_lta_standings(html):
+    """Round-robin standings table -> [{"pos", "id", "name", "played", "won", "lost", "points", "sets", "games", "form"}]."""
+    body = html.split('<tbody', 1)[-1]
+    rows = []
+    for tr in re.findall(r'<tr[^>]*>(.*?)</tr>', body, re.S):
+        pos = re.search(r'standing-status">\s*([^<]*)<', tr)
+        player = re.search(r'Player/(\d+)"[^>]*><span class="nav-link__value">([^<]+)</span>', tr)
+        if not player:
+            continue
+        cells = [_lta_text(c) for c in re.findall(r'<td class="cell-points[^"]*">(.*?)</td>', tr, re.S)]
+        cells += [""] * (10 - len(cells))
+        name, seed = _split_seed(_lta_text(player.group(2)))
+        rows.append({
+            "pos": _lta_text(pos.group(1)) if pos else "", "id": player.group(1), "name": name, "seed": seed,
+            "played": cells[0], "won": cells[1], "drawn": cells[2], "lost": cells[3], "points": cells[4],
+            "matches": cells[5], "sets": cells[6], "sets_pct": cells[7], "games": cells[8], "games_pct": cells[9],
+            "form": re.findall(r'match__status"[^>]*>\s*([WLD])\s*<', tr),
+        })
+    return rows
+
+
+def lta_draw_list(session, tournament_id):
+    """[{"draw", "name", "size", "type", "stage"}] from the tournament's draws page."""
+    html = session.get(f"{LTA_BASE}/sport/draws.aspx", params={"id": tournament_id}, timeout=30).text
+    out = []
+    for tr in re.findall(r'<tr[^>]*>(.*?)</tr>', html, re.S):
+        link = re.search(r'draw\.aspx\?id=[^&"]+&(?:amp;)?draw=(\d+)"[^>]*>(.*?)</a>', tr, re.S)
+        if not link:
+            continue
+        cells = [_lta_text(c) for c in re.findall(r'<td[^>]*>(.*?)</td>', tr, re.S)]
+        cells = [c for c in cells if c]
+        kind = next((c for c in cells if c.lower() in ("elimination", "round robin", "feed in", "compass draw",
+                                                      "playoff", "qualifying")), "")
+        size = next((c for c in cells if c.isdigit()), "")
+        stage = next((c for c in cells if c.lower() in ("main draw", "qualifying", "consolation", "playoff")), "")
+        out.append({"draw": link.group(1), "name": _lta_text(link.group(2)), "size": size,
+                    "type": "round_robin" if kind.lower() == "round robin" else "elimination", "stage": stage})
+    return out
+
+
+def refresh_lta_draws():
+    """Fetch every draw of the loaded LTA tournament (brackets and group standings)."""
+    tid = lta_schedule.get("tournament_id")
+    if not tid or not _lta_draws_lock.acquire(blocking=False):
+        return
+    try:
+        session = lta_session()
+        draws = []
+        for d in lta_draw_list(session, tid):
+            base = f"{LTA_BASE}/tournament/{tid}/Draw/{d['draw']}"
+            hdr = {"X-Requested-With": "XMLHttpRequest"}
+            try:
+                if d["type"] == "round_robin":
+                    d["standings"] = parse_lta_standings(session.get(f"{base}/GetStandings", headers=hdr, timeout=30).text)
+                else:
+                    d["rounds"] = parse_lta_bracket(
+                        session.get(f"{base}/GetDrawContent", params={"tabindex": 1}, headers=hdr, timeout=30).text)
+            except requests.RequestException as e:
+                d["error"] = str(e)[:200]
+            draws.append(d)
+        lta_draws.update(tournament_id=tid, fetched_at=int(time.time()), error="", draws=draws)
+        if manager:
+            manager.save_setting("lta_draws", json.dumps(lta_draws))
+        print(f"LTA draws: {len(draws)} draw(s) refreshed for {lta_schedule.get('tournament_name') or tid}")
+    except Exception as e:
+        lta_draws.update(error=str(e)[:200])
+        print(f"LTA draws refresh failed: {e}")
+    finally:
+        _lta_draws_lock.release()
+
+
+def _draw_event(name):
+    """'Mens Singles - Group A' -> 'Mens Singles'."""
+    return name.split(" - ")[0].strip()
+
+
+def lta_draws_view():
+    """Draws grouped by event, with live matches marked from the current scores."""
+    live = {}
+    if manager is not None:
+        entries = {e["key"]: e for e in lta_schedule.get("matches", [])}
+        for m in manager.get_latest_data(all_tournaments=True):
+            key = m.get("lta_key")
+            if key in entries and classify_match_status(m) == "LIVE":
+                e = entries[key]
+                ids = frozenset(p["id"] for side in e["sides"] for p in side if p.get("id"))
+                live[ids] = {"court": m.get("court") or "", "score": match_score_line(m),
+                             "points": [m.get("game1") or "", m.get("game2") or ""]}
+    events = {}
+    for d in lta_draws.get("draws", []):
+        d = json.loads(json.dumps(d))
+        for rnd in d.get("rounds") or []:
+            for mt in rnd["matches"]:
+                ids = frozenset(p["id"] for side in mt["sides"] for p in side if p.get("id"))
+                if ids and ids in live and not mt["winner"]:
+                    mt["live"] = live[ids]
+        if d["type"] == "round_robin":
+            group_ids = {r["id"] for r in d.get("standings") or []}
+            d["live"] = [v for ids, v in live.items() if ids and ids <= group_ids]
+            # The group's matches from the order of play (results and what's still to play)
+            d["matches"] = [{
+                "p1": _lta_side_name(e["sides"][0]), "p2": _lta_side_name(e["sides"][1]), "winner": e.get("winner") or 0,
+                "sets": e.get("sets") or [], "status": e["status"], "date": e["date"], "time": e["time"],
+                "round": e["round"], "court": lta_display_court(e["lta_court"]) if e.get("lta_court") else "",
+            } for e in lta_schedule.get("matches", []) if e.get("event") == d["name"]]
+            d["matches"].sort(key=lambda x: (x["date"], x["time"] or "99:99"))
+        events.setdefault(_draw_event(d["name"]), []).append(d)
+    return [{"event": k, "draws": sorted(v, key=lambda d: (d["type"] != "round_robin", d["name"]))}
+            for k, v in events.items()]
 
 
 def _feed_name_key(name):
@@ -6751,6 +6951,15 @@ def vmix_flat_row(match, sets_to_include=VMIX_SETS_PER_ROW, bios=None):
         row[f"p{side}_unforced_errors"] = str(s.get("unforced_errors", "")) if s else ""
         row[f"p{side}_break_points"] = f"{s['break_points_won']}/{s['break_points']}" if s else ""
         row[f"p{side}_points_won"] = str(s.get("points_won", "")) if s else ""
+        row[f"p{side}_forced_errors"] = str(s.get("forced_errors", "")) if s else ""
+        row[f"p{side}_break_points_saved"] = f"{s.get('break_points_saved', 0)}/{s.get('break_points_faced', 0)}" if s else ""
+        row[f"p{side}_service_games"] = f"{s.get('service_games_won', 0)}/{s.get('service_games', 0)}" if s else ""
+        row[f"p{side}_service_points_won_pct"] = pct(s.get("service_points_won_pct")) if s else ""
+        row[f"p{side}_return_points_won_pct"] = pct(s.get("return_points_won_pct")) if s else ""
+        row[f"p{side}_longest_run"] = str(s.get("longest_run", "")) if s else ""
+        row[f"p{side}_last_10"] = str(s.get("last_10", "")) if s else ""
+    row["stats_available"] = "1" if manual_stats and any(
+        (manual_stats.get(k) or {}).get("points_won") for k in (1, 2, "1", "2")) else ""
 
     def as_int(v):
         try:

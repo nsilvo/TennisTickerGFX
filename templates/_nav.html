@@ -10,6 +10,7 @@
     ("Commentary", "/stats"),
     ("Schedule", "/schedule"),
     ("Results", "/results"),
+    ("Draws", "/draws"),
     ("Players", "/players"),
     ("Referee", "/overview"),
     ("Scoring", "/score"),
@@ -38,10 +39,12 @@
     {%- for label, href in NAV_SECTIONS %}
             <li><a href="{{ href }}"{% if _is_active(href) %} class="active" aria-current="page"{% endif %}>{{ label }}</a></li>
     {%- endfor %}
+            <li><button type="button" class="theme-toggle" onclick="ttToggleTheme()">Dark mode</button></li>
 {%- endmacro %}
 
 {% macro ui_nav() -%}
     {%- for label, href in NAV_SECTIONS %}
         <a href="{{ href }}"{% if _is_active(href) %} class="active" aria-current="page"{% endif %}>{{ label }}</a>
     {%- endfor %}
+        <button type="button" class="theme-toggle" onclick="ttToggleTheme()" style="margin-left:6px">Dark mode</button>
 {%- endmacro %}

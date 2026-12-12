@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+    {% include "_theme_head.html" %}
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Court screens</title>
@@ -22,6 +23,17 @@
                the result, then the next match - no need to change the link between matches.</p>
         </div>
     </div>
+    <div class="ui-card" style="display:flex;gap:18px;flex-wrap:wrap;align-items:center;margin-bottom:14px">
+        <strong>Screen style</strong>
+        <div class="ui-segment" id="view-seg" style="margin:0">
+            <a href="#" data-view="" class="on">Score</a>
+            <a href="#" data-view="stats">Score + statistics</a>
+            <a href="#" data-view="rotate">Rotating</a>
+        </div>
+        <label><input type="checkbox" id="dark-screens"> Dark screen</label>
+        <span class="ui-faint" style="font-size:0.85rem">Statistics need courtside or umpire-app scoring. Rotating shows the
+            score for 30 s, then statistics for 15 s.</span>
+    </div>
     <section class="ui-card">
         <div class="ui-table-wrap">
         <table class="ui-table">
@@ -30,10 +42,10 @@
             {% for l in links %}
             <tr>
                 <td><strong>{{ l.court }}</strong></td>
-                <td class="ui-mono" style="font-size:0.85rem">{{ l.url }}</td>
+                <td class="ui-mono" style="font-size:0.85rem" data-base="{{ l.url }}">{{ l.url }}</td>
                 <td style="text-align:right;white-space:nowrap">
                     <button class="ui-btn sm" type="button" data-copy="{{ l.url }}">Copy</button>
-                    <a class="ui-btn sm primary" href="{{ l.url }}" target="_blank" rel="noopener">Open</a>
+                    <a class="ui-btn sm primary" href="{{ l.url }}" data-open target="_blank" rel="noopener">Open</a>
                 </td>
             </tr>
             {% else %}
@@ -45,6 +57,26 @@
     </section>
 </main>
 <script>
+let view = '';
+function applyLinks(){
+    const q = new URLSearchParams();
+    if (view) q.set('view', view);
+    if (document.getElementById('dark-screens').checked) q.set('theme', 'dark');
+    const suffix = q.toString() ? '?' + q : '';
+    document.querySelectorAll('[data-base]').forEach(td => {
+        const url = td.dataset.base + suffix;
+        td.textContent = url;
+        const tr = td.closest('tr');
+        tr.querySelector('[data-copy]').dataset.copy = url;
+        tr.querySelector('[data-open]').href = url;
+    });
+}
+document.getElementById('dark-screens').onchange = applyLinks;
+document.querySelectorAll('#view-seg a').forEach(a => a.onclick = ev => {
+    ev.preventDefault(); view = a.dataset.view;
+    document.querySelectorAll('#view-seg a').forEach(x => x.classList.toggle('on', x === a));
+    applyLinks();
+});
 document.addEventListener('click', async ev => {
     const b = ev.target.closest('[data-copy]');
     if (!b) return;
