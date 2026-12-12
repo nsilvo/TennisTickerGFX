@@ -46,7 +46,8 @@
           "cameraPermission": "Scan the enrolment QR code your referee gives you.",
           "recordAudioAndroid": false
         }
-      ]
+      ],
+      "./plugins/withSwift5ForExpoJSI"
     ],
     "scheme": "ttumpire",
     "backgroundColor": "#f4f6f3",
