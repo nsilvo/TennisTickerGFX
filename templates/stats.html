@@ -497,17 +497,8 @@ body.screen-mode .search-host { flex: 1; min-height: 0; overflow-y: auto; }
 <nav class="nav-bar">
     <div class="nav-content">
         <h3 class="nav-title">📊 Dashboard</h3>
-        <ul class="nav-links">
-            <li><a href="/">🏠 Dashboard</a></li>
-            <li><a href="/live_matches">🎬 Live Matches</a></li>
-            <li><a href="/stats" class="active">📈 Commentary</a></li>
-            <li><a href="/schedule">🗓 Schedule</a></li>
-            <li><a href="/score">✍️ Scoring</a></li>
-            <li><a href="/players">👤 Players</a></li>
-            <li><a href="/api_links">🔗 API Links</a></li>
-            <li><a href="/results">📋 Results</a></li>
-            <li><a href="/config">⚙ Config</a></li>
-            <li><a href="/help">❓ Help</a></li>
+        {% from "_nav.html" import nav_links with context %}
+        <ul class="nav-links">{{ nav_links() }}
         </ul>
     </div>
 </nav>

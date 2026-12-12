@@ -1,0 +1,44 @@
+{#
+  Shared site navigation. Every page's menu comes from NAV_SECTIONS, so a new page is added once here.
+  Usage:   {% from "_nav.html" import nav_links, ui_nav %}
+           <ul class="nav-links">{{ nav_links() }}</ul>      (classic pages)
+           <nav class="ui-nav">{{ ui_nav() }}</nav>           (pages using static/css/ui.css)
+#}
+{% set NAV_SECTIONS = [
+    ("Dashboard", "/"),
+    ("Live Matches", "/live_matches"),
+    ("Commentary", "/stats"),
+    ("Schedule", "/schedule"),
+    ("Results", "/results"),
+    ("Players", "/players"),
+    ("Scoring", "/score"),
+    ("API Links", "/api_links"),
+    ("Scoreboard", "/caspar/scoreboard/"),
+    ("Overlay", "/caspar/bug/"),
+    ("Bug Editor", "/caspar/bug/editor"),
+    ("Config", "/config"),
+    ("Officials", "/admin/officials"),
+    ("Admin", "/admin"),
+    ("Help", "/help"),
+] %}
+
+{% macro _is_active(href) -%}
+    {%- set path = request.path -%}
+    {%- if href == "/" or href == "/admin" or href == "/caspar/bug/" -%}
+        {{- "1" if path == href or path.rstrip("/") == href.rstrip("/") else "" -}}
+    {%- else -%}
+        {{- "1" if path == href or path.startswith(href.rstrip("/") ~ "/") or path == href.rstrip("/") else "" -}}
+    {%- endif -%}
+{%- endmacro %}
+
+{% macro nav_links() -%}
+    {%- for label, href in NAV_SECTIONS %}
+            <li><a href="{{ href }}"{% if _is_active(href) %} class="active" aria-current="page"{% endif %}>{{ label }}</a></li>
+    {%- endfor %}
+{%- endmacro %}
+
+{% macro ui_nav() -%}
+    {%- for label, href in NAV_SECTIONS %}
+        <a href="{{ href }}"{% if _is_active(href) %} class="active" aria-current="page"{% endif %}>{{ label }}</a>
+    {%- endfor %}
+{%- endmacro %}

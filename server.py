@@ -1478,7 +1478,9 @@ def continuous_scraper_loop():
     schedule.every().day.at("00:00").do(manager.archive_completed_previous_day_matches)
     schedule.every().day.at("00:05").do(manager.cleanup_old_archived_matches)
     schedule.every(LTA_SCHEDULE_REFRESH_MIN).minutes.do(lta_schedule_tick)
+    schedule.every(30).minutes.do(lta_players_tick)   # imports when due (new tournament / every few hours)
     lta_schedule_tick()
+    lta_players_tick()
 
     while True:
         # Run scheduled tasks
@@ -2457,6 +2459,11 @@ def config_page():
         elif form_name == 'lta_schedule':
             ok, msg = refresh_lta_schedule(request.form.get('lta_url', '').strip() or None)
             if ok:
+                # The same address drives the player import: new tournament = full import, else top up
+                last = lta_players_last_import()
+                tid = lta_schedule.get("tournament_id")
+                if start_lta_player_import(tid, incremental=last.get("tournament_id") == tid):
+                    msg += " Importing the players from LTA in the background (progress below)."
                 message = msg
             else:
                 error = msg
@@ -2514,6 +2521,8 @@ def config_page():
             "auto_stage": lta_stage_prefs.get("auto", True),
             "auto_count": sum(1 for s in effective_staged().values() if s.get("auto")),
             "skipped_count": len(lta_stage_prefs.get("skipped") or []),
+            "tournament_name": lta_schedule.get("tournament_name") or "",
+            "players": lta_players_info(),
         },
         lta_courts=[
             {"lta": c, "learned": lta_court_map["learned"].get(c, ""), "manual": lta_court_map["manual"].get(c, "")}
@@ -4120,10 +4129,16 @@ BIO_CSV_COLUMNS = ("player_key", "lta_first", "lta_surname",
                    "lta_stats", "padel_id", "padel_stats", "fip_url", "fip_stats")
 
 
-def scrape_lta_tournament(tournament_id, progress=None):
-    """Fetch every entrant of an LTA tournament as bio CSV rows. Returns (rows, failed_names)."""
+def scrape_lta_tournament(tournament_id, progress=None, skip=None):
+    """
+    Fetch every entrant of an LTA tournament as bio CSV rows. Returns (rows, failed_names).
+    skip(player) -> True leaves an entrant out (e.g. their profile was fetched recently).
+    """
     session = lta_session()
     entrants = lta_tournament_players(session, tournament_id)
+    lta_import_status["entrants"] = len(entrants)
+    if skip:
+        entrants = [p for p in entrants if not skip(p)]
     if progress:
         progress(0, len(entrants))
     done = [0]
@@ -4239,22 +4254,94 @@ def bio_rows_from_csv(text):
     return list(csv.DictReader(io.StringIO(text.lstrip('﻿'))))
 
 
-def run_lta_import(tournament_id):
-    """Background job: scrape an LTA tournament straight into player_bios."""
+LTA_PLAYERS_REFRESH_HOURS = 6   # automatic re-import of the tournament's entrants (entries/draws change)
+
+
+def run_lta_import(tournament_id, incremental=False):
+    """
+    Background job: scrape an LTA tournament straight into player_bios.
+    incremental: skip entrants whose LTA profile was fetched in the last LTA_REFRESH_HOURS
+    (the automatic refresh - only new entrants and stale profiles are fetched).
+    """
     status = lta_import_status
 
     def progress(done, total):
         status.update(done=done, total=total, message=f"Fetched {done}/{total} LTA profiles…")
 
+    skip = None
+    if incremental:
+        known_keys = set(collect_known_players()) | set(manager.player_aliases)
+        bios = manager.get_all_player_bios()
+        cutoff = (datetime.now() - timedelta(hours=LTA_REFRESH_HOURS)).strftime("%Y-%m-%d")
+
+        def skip(player):
+            key = manager.resolve_player_key(match_lta_player_key(player, known_keys))
+            return (parse_lta_stats(bios.get(key)).get("scraped") or "") >= cutoff
+
     try:
-        rows, failed = scrape_lta_tournament(tournament_id, progress)
-        status["message"] = "LTA import finished: " + merge_bio_rows(rows)
+        rows, failed = scrape_lta_tournament(tournament_id, progress, skip=skip)
+        entrants = status.get("entrants", len(rows))
+        status["message"] = (f"LTA players imported ({entrants} entrant(s)"
+                             + (f", {entrants - len(rows) - len(failed)} already up to date" if incremental else "")
+                             + "): " + merge_bio_rows(rows))
         if failed:
             status["message"] += " Fetch failed: " + ", ".join(failed)
+        if manager:
+            manager.save_setting("lta_players_import", json.dumps({
+                "tournament_id": tournament_id, "at": int(time.time()), "entrants": entrants,
+                "message": status["message"][:600]}))
     except Exception as e:
         status["error"] = f"LTA import failed: {e}"
     finally:
         status["running"] = False
+
+
+def start_lta_player_import(tournament_id, incremental=False):
+    """Start the player import in the background unless one is running. Returns True if started."""
+    if not tournament_id or manager is None or lta_import_status["running"]:
+        return False
+    tournament_id = tournament_id.lower()
+    lta_import_status.update(running=True, done=0, total=0, error="", message="Opening LTA tournament…")
+    Thread(target=run_lta_import, args=(tournament_id, incremental), daemon=True).start()
+    return True
+
+
+def lta_players_last_import():
+    try:
+        return json.loads(manager.get_setting("lta_players_import") or "{}") if manager else {}
+    except ValueError:
+        return {}
+
+
+def lta_players_info():
+    """Player import status for the Config page."""
+    last = lta_players_last_import()
+    current = last.get("tournament_id") == lta_schedule.get("tournament_id")
+    return {
+        "running": lta_import_status["running"],
+        "progress": lta_import_status.get("message") if lta_import_status["running"] else "",
+        "error": lta_import_status.get("error") or "",
+        "at": datetime.fromtimestamp(last["at"]).strftime('%Y-%m-%d %H:%M') if current and last.get("at") else "",
+        "entrants": last.get("entrants") if current else None,
+        "message": last.get("message") if current else "",
+        "refresh_hours": LTA_PLAYERS_REFRESH_HOURS,
+    }
+
+
+@app.route('/api/v1/lta_players_status', methods=['GET'])
+def api_lta_players_status():
+    return jsonify(lta_players_info())
+
+
+def lta_players_tick():
+    """Scheduler: keep the current LTA tournament's players imported (new tournament, or every few hours)."""
+    tid = lta_schedule.get("tournament_id")
+    if not tid:
+        return
+    last = lta_players_last_import()
+    stale = time.time() - (last.get("at") or 0) > LTA_PLAYERS_REFRESH_HOURS * 3600
+    if last.get("tournament_id") != tid or stale:
+        start_lta_player_import(tid, incremental=last.get("tournament_id") == tid)
 
 
 @app.route('/api/v1/lta_import', methods=['GET', 'POST'])
@@ -4270,9 +4357,7 @@ def api_lta_import():
         if not found:
             return jsonify({"error": "Paste an LTA tournament link, e.g. "
                                      f"{LTA_BASE}/tournament/<id>/players"}), 400
-        lta_import_status.update(running=True, done=0, total=0, error="",
-                                 message="Opening LTA tournament…")
-        Thread(target=run_lta_import, args=(found.group(1),), daemon=True).start()
+        start_lta_player_import(found.group(1))
     return jsonify(lta_import_status)
 
 

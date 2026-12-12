@@ -23,12 +23,8 @@
 <body>
 <header class="ui-topbar">
     <span class="ui-brand">Scores<small>Admin</small></span>
-    <nav class="ui-nav">
-        <a href="/admin">Settings</a>
-        <a href="/admin/officials" class="active">Officials</a>
-        <a href="/players">Players</a>
-        <a href="/schedule">Schedule</a>
-        <a href="/config">Config</a>
+    {% from "_nav.html" import ui_nav with context %}
+    <nav class="ui-nav">{{ ui_nav() }}
     </nav>
     <span class="ui-spacer"></span>
     <a class="ui-btn ghost sm" href="/">Dashboard</a>
