@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Scoring audit · Admin</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/ui.css') }}">
+</head>
+<body>
+<header class="ui-topbar">
+    <span class="ui-brand">Scores<small>Admin</small></span>
+    {% from "_nav.html" import ui_nav with context %}
+    <nav class="ui-nav">{{ ui_nav() }}
+    </nav>
+    <span class="ui-spacer"></span>
+    <form method="post" action="/admin/logout" class="ui-inline"><button class="ui-btn sm" type="submit">Log out</button></form>
+</header>
+
+<main class="ui-page">
+    {% if match %}
+    <div class="ui-page-head">
+        <div>
+            <p class="ui-faint" style="margin:0"><a href="/admin/audit">Scoring audit</a> / Match {{ match.id }}</p>
+            <h1>{{ match.players or ('Match ' ~ match.id) }}</h1>
+            <p>{{ match.court }}{% if match.event %} · {{ match.event }}{% endif %}</p>
+        </div>
+        <a class="ui-btn" href="/admin/audit/{{ match.id }}.csv">Export CSV</a>
+    </div>
+
+    {% if check.ok %}
+    <div class="ui-notice success"><strong>Audit chain verified.</strong> All {{ check.events }} logged actions are present,
+        in order and unaltered.</div>
+    {% else %}
+    <div class="ui-notice danger"><strong>Audit chain broken at action {{ check.broken_at }}:</strong> {{ check.reason }}.
+        The log may have been edited outside the app.</div>
+    {% endif %}
+
+    <section class="ui-card">
+        <div class="ui-table-wrap">
+        <table class="ui-table">
+            <thead><tr><th class="num">#</th><th>Server time</th><th>Device time</th><th>Official</th><th>From</th>
+                <th>Action</th><th>Details</th><th>Integrity</th></tr></thead>
+            <tbody>
+            {% for e in events %}
+            <tr>
+                <td class="num ui-mono">{{ e.srv_seq }}</td>
+                <td class="ui-mono" style="white-space:nowrap">{{ e.received }}</td>
+                <td class="ui-mono ui-faint" style="white-space:nowrap">{{ e.client_at or '—' }}</td>
+                <td>{{ e.official_name }}</td>
+                <td>{{ {'app': 'Umpire app', 'web': 'Browser', 'admin': 'Admin'}.get(e.source, e.source) }}
+                    {% if e.client_seq is not none %}<div class="ui-faint">device seq {{ e.client_seq }}</div>{% endif %}</td>
+                <td><strong>{{ e.action }}</strong></td>
+                <td class="ui-faint">{{ e.details }}</td>
+                <td>{% if e.signed %}<span class="ui-badge success" title="Signed by the device">Signed</span>{% endif %}
+                    <span class="ui-faint ui-mono" title="{{ e.hash }}">{{ (e.hash or '')[:10] }}</span></td>
+            </tr>
+            {% else %}
+            <tr><td colspan="8" class="ui-empty">No scoring actions logged for this match.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        </div>
+    </section>
+    {% else %}
+    <div class="ui-page-head">
+        <div>
+            <h1>Scoring audit</h1>
+            <p>Every scoring action, with server and device time, who made it and from which device. Each match's
+               log is a tamper-evident chain: changing, removing or reordering any entry is detected.</p>
+        </div>
+    </div>
+    <section class="ui-card">
+        <div class="ui-table-wrap">
+        <table class="ui-table">
+            <thead><tr><th>Match</th><th>Court</th><th class="num">Actions</th><th>First</th><th>Last</th><th>Chain</th><th></th></tr></thead>
+            <tbody>
+            {% for r in rows %}
+            <tr>
+                <td>{{ r.players or r.matchid }}<div class="ui-faint ui-mono">{{ r.matchid }}</div></td>
+                <td>{{ r.court }}</td>
+                <td class="num">{{ r.events }}</td>
+                <td class="ui-muted">{{ r.first }}</td>
+                <td class="ui-muted">{{ r.last }}</td>
+                <td>{% if r.check.ok %}<span class="ui-badge success">Verified</span>
+                    {% else %}<span class="ui-badge danger">Broken at {{ r.check.broken_at }}</span>{% endif %}</td>
+                <td style="text-align:right"><a class="ui-btn sm" href="/admin/audit/{{ r.matchid }}">Open</a></td>
+            </tr>
+            {% else %}
+            <tr><td colspan="7" class="ui-empty">No scoring has been logged yet.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        </div>
+    </section>
+    {% endif %}
+</main>
+</body>
+</html>

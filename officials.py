@@ -185,6 +185,26 @@ class OfficialsStore:
             for sql in statements:
                 cur.execute(sql)
             self.m.conn.commit()
+            # Columns added after the first release (audit chain, request signing)
+            for table, column, kind in (("scoring_events", "received_ms", "BIGINT"),
+                                        ("scoring_events", "prev_hash", "TEXT"),
+                                        ("scoring_events", "hash", "TEXT"),
+                                        ("scoring_events", "signed", "INTEGER"),
+                                        ("official_devices", "signing_key", "TEXT")):
+                try:
+                    if self.m.param_style == "sqlite":
+                        cols = [r[1] for r in cur.execute(f"PRAGMA table_info({table})").fetchall()]
+                        if column not in cols:
+                            cur.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+                    else:
+                        cur.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} {kind}")
+                    self.m.conn.commit()
+                except Exception as e:
+                    print(f"officials: could not add {table}.{column}: {e}")
+                    try:
+                        self.m.conn.rollback()
+                    except Exception:
+                        pass
 
     # ------------------------------------------------------------------
     # Officials
@@ -307,21 +327,27 @@ class OfficialsStore:
         tokens = {}
         access_hash = refresh_hash = ""
         access_exp = refresh_exp = 0
+        signing_key = ""
         if kind == "app":
+            # Per-device key: the app signs every sync request with it (HMAC-SHA256), so each
+            # scoring event in the audit log is provably from this device and unaltered in transit
+            signing_key = secrets.token_urlsafe(32)
             tokens = {"access_token": "at_" + secrets.token_urlsafe(32),
                       "refresh_token": "rt_" + secrets.token_urlsafe(32),
-                      "access_expires_in": ACCESS_TTL, "refresh_expires_in": REFRESH_TTL}
+                      "access_expires_in": ACCESS_TTL, "refresh_expires_in": REFRESH_TTL,
+                      "signing_key": signing_key}
             access_hash, refresh_hash = _hash_token(tokens["access_token"]), _hash_token(tokens["refresh_token"])
             access_exp, refresh_exp = now + ACCESS_TTL, now + REFRESH_TTL
         else:
             refresh_exp = now + WEB_SESSION_TTL
         self._exec("""INSERT INTO official_devices (id, official_id, kind, name, platform, app_version, status,
                       access_hash, access_expires, refresh_hash, prev_refresh_hash, refresh_expires, revoked,
-                      created_at, last_seen, last_ip) VALUES (?, ?, ?, ?, ?, ?, '{}', ?, ?, ?, '', ?, 0, ?, ?, ?)""",
+                      created_at, last_seen, last_ip, signing_key)
+                      VALUES (?, ?, ?, ?, ?, ?, '{}', ?, ?, ?, '', ?, 0, ?, ?, ?, ?)""",
                    (device_id, official_id, kind, str(info.get("name") or "")[:80],
                     str(info.get("platform") or ("web" if kind == "web" else ""))[:40],
                     str(info.get("app_version") or "")[:40],
-                    access_hash, access_exp, refresh_hash, refresh_exp, now, now, ip[:64]), commit=True)
+                    access_hash, access_exp, refresh_hash, refresh_exp, now, now, ip[:64], signing_key), commit=True)
         return device_id, tokens
 
     def refresh(self, refresh_token, ip=""):
@@ -524,28 +550,116 @@ class OfficialsStore:
         return self._exec("SELECT event_key, srv_seq, result FROM scoring_events WHERE event_key=?",
                           (event_key,), fetch="one")
 
-    def record_event(self, matchid, event_key, actor, action, data, result, client_seq=None, client_at=""):
-        """Append to the audit log; srv_seq orders events per match (catch-up after reconnect/takeover)."""
+    # ---- tamper-evident chain -------------------------------------------------
+    # Each match's events form a hash chain: hash = HMAC-SHA256(audit_key, prev_hash + canonical event).
+    # Editing, deleting or reordering any stored event breaks every later hash, and without the
+    # audit key (server environment, not in the database) the chain can't be recomputed to hide it.
+    CHAIN_FIELDS = ("event_key", "matchid", "srv_seq", "source", "official_id", "official_name", "device_id",
+                    "client_seq", "client_at", "received_ms", "ip", "action", "data", "result", "signed")
+
+    def audit_key(self):
+        return getattr(self, "_audit_key", None) or b"unset-audit-key"
+
+    def set_audit_key(self, key):
+        self._audit_key = key.encode("utf-8") if isinstance(key, str) else key
+
+    def _chain_hash(self, prev_hash, row):
+        canonical = json.dumps({k: row.get(k) for k in self.CHAIN_FIELDS}, sort_keys=True, separators=(",", ":"),
+                               default=str)
+        return hmac.new(self.audit_key(), (prev_hash + "|" + canonical).encode("utf-8"), hashlib.sha256).hexdigest()
+
+    @staticmethod
+    def _genesis(matchid):
+        return "genesis:" + str(matchid)
+
+    def record_event(self, matchid, event_key, actor, action, data, result, client_seq=None, client_at="",
+                     signed=False):
+        """
+        Append to the audit log. srv_seq orders events per match (catch-up after reconnect/takeover);
+        received_ms is the server's receive time; hash chains each event to the one before.
+        Returns a receipt {srv_seq, received_ms, hash}.
+        """
         with self.m.db_lock:
             cur = self.m.conn.cursor()
             try:
-                cur.execute(self._sql("SELECT COALESCE(MAX(srv_seq), 0) FROM scoring_events WHERE matchid=?"),
-                            (str(matchid),))
-                seq = (cur.fetchone()[0] or 0) + 1
+                cur.execute(self._sql("SELECT srv_seq, hash FROM scoring_events WHERE matchid=? "
+                                      "ORDER BY srv_seq DESC LIMIT 1"), (str(matchid),))
+                last = cur.fetchone()
+                seq = (last[0] if last else 0) + 1
+                prev_hash = (last[1] if last and last[1] else self._genesis(matchid))
+                row = {"event_key": event_key, "matchid": str(matchid), "srv_seq": seq,
+                       "source": actor.get("source", ""), "official_id": actor.get("official_id", ""),
+                       "official_name": actor.get("name", ""), "device_id": actor.get("holder", ""),
+                       "client_seq": client_seq, "client_at": str(client_at or "")[:40],
+                       "received_ms": int(time.time() * 1000), "ip": str(actor.get("ip") or "")[:64],
+                       "action": action, "data": json.dumps(data or {}, sort_keys=True)[:4000], "result": result,
+                       "signed": 1 if signed else 0}
+                row["hash"] = self._chain_hash(prev_hash, row)
                 cur.execute(self._sql("""INSERT INTO scoring_events (event_key, matchid, srv_seq, source, official_id,
-                    official_name, device_id, client_seq, client_at, received_at, ip, action, data, result)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""),
-                    (event_key, str(matchid), seq, actor.get("source", ""), actor.get("official_id", ""),
-                     actor.get("name", ""), actor.get("holder", ""), client_seq, str(client_at or "")[:40],
-                     _now(), str(actor.get("ip") or "")[:64], action, json.dumps(data or {})[:4000], result))
+                    official_name, device_id, client_seq, client_at, received_at, ip, action, data, result,
+                    received_ms, prev_hash, hash, signed)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""),
+                    (row["event_key"], row["matchid"], seq, row["source"], row["official_id"], row["official_name"],
+                     row["device_id"], client_seq, row["client_at"], row["received_ms"] // 1000, row["ip"],
+                     action, row["data"], result, row["received_ms"], prev_hash, row["hash"], row["signed"]))
                 self.m.conn.commit()
-                return seq
+                return {"srv_seq": seq, "received_ms": row["received_ms"], "hash": row["hash"]}
             except Exception:
                 try:
                     self.m.conn.rollback()
                 except Exception:
                     pass
                 raise
+
+    def verify_chain(self, matchid):
+        """Re-check a match's audit chain. Returns {ok, events, broken_at, reason}."""
+        rows = self._exec("SELECT * FROM scoring_events WHERE matchid=? ORDER BY srv_seq", (str(matchid),),
+                          fetch="all")
+        prev = self._genesis(matchid)
+        expected_seq = 1
+        for r in rows:
+            if r.get("hash") is None:   # logged before the chain existed
+                prev, expected_seq = self._genesis(matchid), r["srv_seq"] + 1
+                continue
+            if r["srv_seq"] != expected_seq:
+                return {"ok": False, "events": len(rows), "broken_at": r["srv_seq"],
+                        "reason": f"event {expected_seq} is missing"}
+            if r.get("prev_hash") != prev or self._chain_hash(prev, r) != r["hash"]:
+                return {"ok": False, "events": len(rows), "broken_at": r["srv_seq"],
+                        "reason": "event was altered or reordered"}
+            prev, expected_seq = r["hash"], expected_seq + 1
+        return {"ok": True, "events": len(rows), "broken_at": None, "reason": ""}
+
+    def audit_rows(self, matchid):
+        rows = self._exec("""SELECT srv_seq, event_key, source, official_name, device_id, client_seq, client_at,
+                             received_ms, received_at, ip, action, data, result, signed, hash
+                             FROM scoring_events WHERE matchid=? ORDER BY srv_seq""", (str(matchid),), fetch="all")
+        return rows
+
+    def audited_matches(self, limit=200):
+        return self._exec("""SELECT matchid, COUNT(*) AS events, MIN(received_at) AS first_at,
+                             MAX(received_at) AS last_at FROM scoring_events GROUP BY matchid
+                             ORDER BY MAX(received_at) DESC LIMIT ?""", (int(limit),), fetch="all")
+
+    # ---- per-device delivery tracking -------------------------------------------
+    def device_sync(self, device_id, matchid):
+        """
+        What the server holds from one device for one match: acked_through = highest client seq N
+        with every seq 1..N received; missing = gaps below the highest seq received (the app resends).
+        """
+        rows = self._exec("SELECT client_seq FROM scoring_events WHERE device_id=? AND matchid=? "
+                          "AND client_seq IS NOT NULL", (device_id, str(matchid)), fetch="all")
+        seqs = {r["client_seq"] for r in rows if r.get("client_seq") is not None and r["client_seq"] > 0}
+        top = max(seqs) if seqs else 0
+        acked = 0
+        while acked + 1 in seqs:
+            acked += 1
+        missing = [s for s in range(acked + 1, top) if s not in seqs][:200]
+        return {"acked_through": acked, "highest": top, "missing": missing}
+
+    def device_signing_key(self, device_id):
+        row = self._exec("SELECT signing_key FROM official_devices WHERE id=?", (device_id,), fetch="one")
+        return (row or {}).get("signing_key") or ""
 
     def last_seq(self, matchid):
         row = self._exec("SELECT COALESCE(MAX(srv_seq), 0) AS seq FROM scoring_events WHERE matchid=?",
@@ -567,6 +681,29 @@ class OfficialsStore:
 
 def constant_time_equals(a, b):
     return hmac.compare_digest(str(a or ""), str(b or ""))
+
+
+SIGNATURE_WINDOW_MS = 5 * 60 * 1000
+
+
+def request_signature(signing_key, timestamp_ms, body_bytes):
+    """HMAC-SHA256 hex of "<timestamp_ms>." + raw body, keyed with the device's signing key."""
+    msg = str(timestamp_ms).encode("ascii") + b"." + (body_bytes or b"")
+    return hmac.new(signing_key.encode("utf-8"), msg, hashlib.sha256).hexdigest()
+
+
+def check_signature(signing_key, timestamp, signature, body_bytes, now_ms=None):
+    """(ok, reason). The timestamp must be within SIGNATURE_WINDOW_MS of the server clock."""
+    try:
+        ts = int(timestamp)
+    except (TypeError, ValueError):
+        return False, "missing or bad X-Timestamp"
+    now_ms = now_ms or int(time.time() * 1000)
+    if abs(now_ms - ts) > SIGNATURE_WINDOW_MS:
+        return False, "request time is more than 5 minutes from the server clock - check the device clock"
+    if not signature or not hmac.compare_digest(request_signature(signing_key, ts, body_bytes), str(signature)):
+        return False, "bad signature"
+    return True, ""
 
 
 class RateLimiter:

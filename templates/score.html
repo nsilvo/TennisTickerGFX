@@ -225,6 +225,7 @@ select, input[type=number] {
         <span class="event" id="event"></span>
         <span class="spacer"></span>
         <span class="pill hidden" id="status-pill"></span>
+        <span class="pill hidden" id="sync-pill"></span>
         <span class="timer" id="timer"></span>
         <button type="button" class="btn small" id="fs-btn" data-act="fullscreen">⛶ Full screen</button>
         <button type="button" class="btn small" id="install-btn" data-act="install">📲 Install app</button>
@@ -771,34 +772,95 @@ $('sheet-back').addEventListener('click', closeSheet);
 // ====================================================================
 // Actions
 // ====================================================================
+// Every action gets an id, a sequence number and the device time, and is kept in this
+// browser (surviving a reload or a dropped connection) until the server acknowledges it.
+// Resending is safe: the server applies each id once and logs it in the match's audit chain.
+const PENDING_KEY = 'score-pending-v1';
+const SEQ_KEY = 'score-seq-v1';
+let pending = [];
+try { pending = JSON.parse(localStorage.getItem(PENDING_KEY) || '[]'); } catch(e){ pending = []; }
+let seqNo = +(localStorage.getItem(SEQ_KEY) || 0);
+let flushing = false, retryDelay = 1000, retryTimer = null;
+
+function newEventId(){
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID().replace(/-/g, '');
+    const a = new Uint8Array(16); (window.crypto || {}).getRandomValues ? crypto.getRandomValues(a) : a.forEach((_, i) => a[i] = Math.random() * 256);
+    return Array.from(a, b => b.toString(16).padStart(2, '0')).join('');
+}
+function savePending(){
+    try { localStorage.setItem(PENDING_KEY, JSON.stringify(pending)); localStorage.setItem(SEQ_KEY, String(seqNo)); } catch(e){}
+    syncPill();
+}
+function syncPill(){
+    const p = $('sync-pill');
+    if (!p) return;
+    const n = pending.length;
+    p.classList.toggle('hidden', !MATCH_ID);
+    p.className = `pill${MATCH_ID ? '' : ' hidden'}${n ? ' warmup' : ' live'}`;
+    p.textContent = n ? `⏳ ${n} unsent` : '✓ Saved';
+    p.title = n ? 'These actions are kept on this device and resent automatically until the server confirms them.'
+                : 'Every action has been confirmed by the server.';
+}
+
 function act(action, extra){
     buzz();
-    queue = queue.then(async () => {
-        try {
-            const resp = await fetch(`/api/v1/manual/${encodeURIComponent(MATCH_ID)}`, {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ action, ...(extra || {}) })
-            });
-            const j = await resp.json();
-            if (resp.status === 401){
-                showWho(null);
-                notice(`${esc(j.error || 'Sign in to score.')} <a class="btn small" href="${esc(loginUrl())}">Sign in</a>`);
-                return;
-            }
-            if (resp.status === 423){
-                const ref = whoAmI && ['referee', 'admin'].includes(whoAmI.role);
-                notice(`${esc(j.error)} <button type="button" class="btn small" data-act="takeover">Ask to take over</button>`
-                    + (ref ? ` <button type="button" class="btn small" data-act="force-takeover">Take over now</button>` : ''));
-                return;
-            }
-            if (!resp.ok){ notice(esc(j.error || 'That did not work.')); return; }
-            followMatchId(j);
-            data = j; loadedAt = Date.now();
-            if (j.signed_in) showWho(j.signed_in);
-            render();
-        } catch(e){ notice('Could not reach the server - the last action may not have been saved. Check the connection.'); }
-    });
+    seqNo += 1;
+    pending.push({ matchid: MATCH_ID, event_id: newEventId(), seq: seqNo, at: new Date().toISOString(),
+                   action, ...(extra || {}) });
+    savePending();
+    flush();
 }
+
+async function flush(){
+    if (flushing || !pending.length) return;
+    flushing = true;
+    clearTimeout(retryTimer);
+    while (pending.length){
+        const ev = pending[0];
+        const { matchid, ...body } = ev;
+        let resp, j;
+        try {
+            resp = await fetch(`/api/v1/manual/${encodeURIComponent(matchid || MATCH_ID)}`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+            });
+            j = await resp.json();
+        } catch(e){ resp = null; }
+        if (!resp || resp.status >= 500){
+            // Offline or server trouble: keep everything and try again shortly
+            notice(`📶 No connection - ${pending.length} action(s) saved on this device and will be sent automatically.`, 'info');
+            flushing = false;
+            retryTimer = setTimeout(flush, retryDelay);
+            retryDelay = Math.min(retryDelay * 2, 15000);
+            return;
+        }
+        retryDelay = 1000;
+        if (resp.status === 401){
+            // Keep the actions: they are sent once you have signed in again
+            showWho(null);
+            notice(`${esc(j.error || 'Sign in to score.')} ${pending.length} action(s) are waiting.
+                <a class="btn small" href="${esc(loginUrl())}">Sign in</a>`);
+            flushing = false;
+            return;
+        }
+        pending.shift();
+        savePending();
+        if (resp.status === 423){
+            const ref = whoAmI && ['referee', 'admin'].includes(whoAmI.role);
+            notice(`${esc(j.error)} <button type="button" class="btn small" data-act="takeover">Ask to take over</button>`
+                + (ref ? ` <button type="button" class="btn small" data-act="force-takeover">Take over now</button>` : ''));
+            continue;
+        }
+        if (!resp.ok){ notice(esc(j.error || 'That did not work.')); continue; }
+        followMatchId(j);
+        data = j; loadedAt = Date.now();
+        if (j.signed_in) showWho(j.signed_in);
+        render();
+    }
+    flushing = false;
+    syncPill();
+}
+window.addEventListener('online', () => { retryDelay = 1000; flush(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') flush(); });
 
 function arm(key){
     clearTimeout(armTimer);
@@ -909,7 +971,7 @@ setInterval(() => {
     }).then(r => r.ok ? r.json() : null).then(j => { if (j){ data.lease = j.lease; if (data.active) render(); } }).catch(() => {});
 }, 30000);
 
-if (MATCH_ID) loadMatch(); else loadPicker();
+if (MATCH_ID) loadMatch().then(() => { syncPill(); flush(); }); else loadPicker();
 </script>
 </body>
 </html>

@@ -2922,6 +2922,66 @@ def admin_lease_release(match_id):
     return _officials_redirect(f"Freed match {match_id} - any signed-in scorer can pick it up now.")
 
 
+def _audit_match_label(match_id, matches):
+    m = matches.get(str(match_id)) or (manager.get_feed_match(match_id) if manager else None) or {}
+    return {"court": m.get('court') or '', "players": f"{m.get('player1') or '?'} v {m.get('player2') or '?'}" if m else '',
+            "event": m.get('matchname') or ''}
+
+
+def _fmt_ms(ms):
+    if not ms:
+        return ''
+    return datetime.fromtimestamp(ms / 1000).strftime('%Y-%m-%d %H:%M:%S.') + f"{int(ms) % 1000:03d}"
+
+
+@app.route('/admin/audit', methods=['GET'])
+@admin_required
+def admin_audit_index():
+    """Scoring audit: every match with logged scoring actions, with its chain check."""
+    store = get_officials()
+    matches = {str(m.get('matchid')): m for m in manager.get_latest_data(all_tournaments=True)} if manager else {}
+    rows = []
+    for r in store.audited_matches():
+        check = store.verify_chain(r['matchid'])
+        rows.append({**r, **_audit_match_label(r['matchid'], matches), "check": check,
+                     "first": _ago(r.get('first_at')), "last": _ago(r.get('last_at'))})
+    return render_template('admin_audit.html', rows=rows, match=None)
+
+
+@app.route('/admin/audit/<path:match_id>', methods=['GET'])
+@admin_required
+def admin_audit_match(match_id):
+    store = get_officials()
+    as_csv = match_id.endswith('.csv')
+    match_id = match_id[:-4] if as_csv else match_id
+    events = store.audit_rows(match_id)
+    for e in events:
+        e["received"] = _fmt_ms(e.get('received_ms') or (e.get('received_at') or 0) * 1000)
+        try:
+            e["details"] = ", ".join(f"{k}={v}" for k, v in json.loads(e.get('data') or '{}').items())
+        except ValueError:
+            e["details"] = e.get('data') or ''
+    check = store.verify_chain(match_id)
+    if as_csv:
+        import csv
+        import io
+        buf = io.StringIO()
+        cols = ["srv_seq", "received", "client_at", "official_name", "source", "device_id", "client_seq", "action",
+                "details", "result", "signed", "ip", "event_key", "hash"]
+        writer = csv.DictWriter(buf, fieldnames=cols, extrasaction='ignore')
+        writer.writeheader()
+        writer.writerows(events)
+        buf.write(f"\n# chain check: {'OK' if check['ok'] else 'BROKEN at ' + str(check['broken_at']) + ': ' + check['reason']}"
+                  f" ({check['events']} events), exported {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
+        response = make_response(buf.getvalue())
+        response.headers['Content-Type'] = 'text/csv; charset=utf-8'
+        response.headers['Content-Disposition'] = f'attachment; filename=scoring-audit-{match_id}.csv'
+        return response
+    matches = {str(m.get('matchid')): m for m in manager.get_latest_data(all_tournaments=True)} if manager else {}
+    return render_template('admin_audit.html', rows=None, events=events, check=check,
+                           match={"id": match_id, **_audit_match_label(match_id, matches)})
+
+
 @app.route('/admin/officials/<official_id>/events.json', methods=['GET'])
 @admin_required
 def admin_official_events(official_id):
@@ -3129,8 +3189,22 @@ def get_officials():
     if _officials_store is None and manager is not None:
         with _officials_init_lock:
             if _officials_store is None:
-                _officials_store = officials.OfficialsStore(manager)
+                store = officials.OfficialsStore(manager)
+                store.set_audit_key(audit_key())
+                _officials_store = store
     return _officials_store
+
+
+def audit_key():
+    """
+    Key for the scoring audit chain. AUDIT_KEY from the environment, else derived from SECRET_KEY.
+    It must stay the same across restarts, or older audit chains can no longer be verified.
+    """
+    if os.getenv("AUDIT_KEY"):
+        return os.getenv("AUDIT_KEY")
+    if not os.getenv("SECRET_KEY"):
+        print("WARNING: neither AUDIT_KEY nor SECRET_KEY is set - audit chains will not verify after a restart.")
+    return hmac.new(app.secret_key.encode("utf-8"), b"scoring-audit-chain", hashlib.sha256).hexdigest()
 
 
 def client_ip():
@@ -3261,14 +3335,20 @@ def resolve_scoring_match_id(match_id):
     return match_id
 
 
-def apply_manual_action(match_id, body, actor, event_key=None, client_seq=None, client_at=''):
+AUDIT_HIDDEN_KEYS = ('action', 'event_id', 'seq', 'at')   # carried in their own audit columns
+
+
+def apply_manual_action(match_id, body, actor, event_key=None, client_seq=None, client_at='', signed=False):
     """
     Apply one scoring action for a signed-in actor (shared by the web pages and the umpire app).
-    Checks permission, the one-device lease and a confirmed result, applies the action, logs it.
-    Returns (payload, http_status).
+    Checks permission, the one-device lease and a confirmed result, applies the action, and
+    appends it to the match's audit chain. Returns (payload, http_status); a logged action's
+    payload carries a "receipt" {srv_seq, received_ms, hash}.
     """
     store = get_officials()
     action = str(body.get('action') or '').lower()
+    event_key = event_key or f"{actor['holder']}:web-{secrets.token_hex(8)}"
+    audit_data = {k: v for k, v in body.items() if k not in AUDIT_HIDDEN_KEYS}
     try:
         side = int(body.get('side') or 0)
     except (TypeError, ValueError):
@@ -3277,6 +3357,11 @@ def apply_manual_action(match_id, body, actor, event_key=None, client_seq=None, 
 
     with manual_score_lock:
         state = manager.manual_scores.get(match_id)
+        if action not in LEASE_FREE_ACTIONS + ('release',):
+            seen = store.event_seen(event_key)   # checked under the lock: two retries can't both apply
+            if seen:
+                return {**manual_score_response(match_id, actor), "duplicate": True, "hash": state_hash(state),
+                        "receipt": {"srv_seq": seen.get('srv_seq')}}, 200
         feed_match = manager.get_feed_match(match_id)   # the feed's own row, no manual overlay
         if feed_match is None:
             return {"error": f"Match {match_id} is not in the feed.", "code": "no_match"}, 404
@@ -3313,10 +3398,10 @@ def apply_manual_action(match_id, body, actor, event_key=None, client_seq=None, 
             if state is not None:
                 manager.save_manual_score(match_id, state, active=False)
             store.release_lease(match_id, actor['holder'])
-            store.record_event(match_id, event_key or f"web-{secrets.token_hex(8)}", actor, action, body, "ok",
-                               client_seq, client_at)
+            receipt = store.record_event(match_id, event_key, actor, action, audit_data, "ok", client_seq,
+                                         client_at, signed)
             manager.broadcast_matches([match_id])
-            return manual_score_response(match_id, actor), 200
+            return {**manual_score_response(match_id, actor), "receipt": receipt}, 200
 
         if action == 'start':
             if state is None:
@@ -3379,11 +3464,11 @@ def apply_manual_action(match_id, body, actor, event_key=None, client_seq=None, 
         manager.save_manual_score(match_id, state, active=True)
         if action in ('start', 'undo', 'resync', 'end') + scoring_actions:
             manager.record_history(manual_scoring.apply_to_match(feed_match, state, MAX_SETS))
-        srv_seq = store.record_event(match_id, event_key or f"web-{secrets.token_hex(8)}", actor, action, body,
-                                     "ok", client_seq, client_at)
+        receipt = store.record_event(match_id, event_key, actor, action, audit_data, "ok", client_seq, client_at,
+                                     signed)
 
     manager.broadcast_matches([match_id])
-    return {**manual_score_response(match_id, actor), "hash": state_hash(state), "srv_seq": srv_seq}, 200
+    return {**manual_score_response(match_id, actor), "hash": state_hash(state), "receipt": receipt}, 200
 
 
 def _auth_error_response(err):
@@ -3429,7 +3514,23 @@ def api_manual_score(match_id):
     if actor is None:
         return jsonify({"error": "Sign in to score this match.", "code": "sign_in",
                         "login_url": url_for('scorer_login', next=_referer_path())}), 401
-    payload, status = apply_manual_action(match_id, request.get_json(silent=True) or {}, actor)
+    body = request.get_json(silent=True) or {}
+    # Pages send an event_id with every action and resend it until it is acknowledged; an id
+    # already applied is acknowledged again without applying it twice.
+    event_id = re.sub(r'[^A-Za-z0-9_-]', '', str(body.get('event_id') or ''))[:64]
+    event_key = f"{actor['holder']}:{event_id}" if event_id else None
+    if event_key:
+        seen = get_officials().event_seen(event_key)
+        if seen:
+            return jsonify({**manual_score_response(match_id, actor), "duplicate": True,
+                            "hash": state_hash(manager.manual_scores.get(match_id)),
+                            "receipt": {"srv_seq": seen.get('srv_seq')}})
+    try:
+        client_seq = int(body['seq']) if body.get('seq') is not None else None
+    except (TypeError, ValueError):
+        client_seq = None
+    payload, status = apply_manual_action(match_id, body, actor, event_key=event_key, client_seq=client_seq,
+                                          client_at=str(body.get('at') or ''))
     return jsonify(payload), status
 
 
@@ -3705,6 +3806,17 @@ def umpire_events(actor, match_id):
         return jsonify({"status": "success", "events": events,
                         "last_seq": events[-1]['srv_seq'] if events else after})
 
+    # Every sync from an app is signed with its device key (HMAC-SHA256 over "<X-Timestamp>." + body)
+    signing_key = store.device_signing_key(actor['holder'])
+    signed = False
+    if signing_key:
+        ok, reason = officials.check_signature(signing_key, request.headers.get('X-Timestamp'),
+                                               request.headers.get('X-Signature'), request.get_data())
+        if not ok:
+            return jsonify({"error": f"Request rejected: {reason}.", "code": "bad_signature",
+                            "server_time_ms": int(time.time() * 1000)}), 401
+        signed = True
+
     body = request.get_json(silent=True) or {}
     events = body.get('events') if isinstance(body.get('events'), list) else []
     if len(events) > MAX_EVENTS_PER_BATCH:
@@ -3712,7 +3824,7 @@ def umpire_events(actor, match_id):
     if isinstance(body.get('status'), dict):
         store.update_device_status(actor['holder'], body['status'])
 
-    accepted, duplicates, rejected, not_applied = [], [], [], []
+    accepted, duplicates, rejected, not_applied, receipts = [], [], [], [], []
     last_payload, last_status = None, 200
     for ev in events:
         ev = ev if isinstance(ev, dict) else {}
@@ -3735,9 +3847,14 @@ def umpire_events(actor, match_id):
         except (TypeError, ValueError):
             client_seq = None
         payload, status = apply_manual_action(match_id, {**data, "action": action}, actor, event_key=event_key,
-                                              client_seq=client_seq, client_at=ev.get('at') or '')
-        if status == 200:
+                                              client_seq=client_seq, client_at=ev.get('at') or '', signed=signed)
+        if status == 200 and payload.get('duplicate'):
+            duplicates.append(client_id)
+            last_payload = payload
+        elif status == 200:
             accepted.append(client_id)
+            if payload.get('receipt'):
+                receipts.append({"id": client_id, **payload['receipt']})
             last_payload = payload
         else:
             rejected.append({"id": client_id, "error": payload.get('error'), "code": payload.get('code'),
@@ -3752,9 +3869,25 @@ def umpire_events(actor, match_id):
     if last_payload is None:
         last_payload = {**manual_score_response(match_id, actor),
                         "hash": state_hash(manager.manual_scores.get(match_id))}
+    last_payload.pop('receipt', None)
+    # Delivery check: which of this device's numbered events the server holds. "missing" lists
+    # sequence numbers the device sent later ones after but which never arrived - resend them.
     return jsonify({**last_payload, "accepted": accepted, "duplicates": duplicates, "rejected": rejected,
-                    "not_applied": not_applied, "server_time": time.time()}), \
+                    "not_applied": not_applied, "receipts": receipts,
+                    "sync": store.device_sync(actor['holder'], match_id),
+                    "server_time": time.time(), "server_time_ms": int(time.time() * 1000)}), \
         (200 if not rejected or accepted or duplicates else last_status)
+
+
+@app.route('/api/v2/umpire/matches/<match_id>/sync', methods=['GET'])
+@umpire_auth
+def umpire_sync(actor, match_id):
+    """Reconcile after reconnecting: what the server holds from this device, and the match's latest state."""
+    match_id = resolve_scoring_match_id(match_id)
+    store = get_officials()
+    return jsonify({"status": "success", "sync": store.device_sync(actor['holder'], match_id),
+                    "last_seq": store.last_seq(match_id), "hash": state_hash(manager.manual_scores.get(match_id)),
+                    "lease": lease_view(store.get_lease(match_id), actor), "server_time_ms": int(time.time() * 1000)})
 
 
 @app.route('/api/v2/umpire/presets', methods=['GET'])
