@@ -7443,6 +7443,7 @@ def caspar_bug():
 
 
 @app.route('/caspar/bug/editor', methods=['GET', 'POST'])
+@admin_required
 def bug_editor():
     """Bug appearance editor: colours, position and point-box visibility with live preview."""
     message = None
