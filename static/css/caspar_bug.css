@@ -182,7 +182,75 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
     padding-right: 5px;
     gap: 8px;
     justify-content: flex-end;
+    overflow: hidden;
+    max-width: 90px;
 }
+
+/* Point column only while a game has points in it: collapsed at 0-0, animates on with the
+   first point and off (showing the game's last score) when the game is won */
+.bug-grid .right-cell.pts-none {
+    max-width: 0;
+    padding-right: 0;
+    margin-left: -10px;   /* cancels the grid gap so the strip ends at the last set */
+    opacity: 0;
+}
+@keyframes ptsIn {
+    from { max-width: 0; padding-right: 0; margin-left: -10px; opacity: 0; }
+    to   { max-width: 90px; padding-right: 5px; margin-left: 0; opacity: 1; }
+}
+.bug-grid .right-cell.pts-in  { animation: ptsIn 0.34s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.bug-grid .right-cell.pts-out { animation: ptsIn 0.3s ease-in reverse both; }
+
+/* Before play starts: names only (no sets column either) */
+.bug-grid.not-started .sets { margin-left: -10px; }
+
+/* Score strip + optional match time block beside it */
+.bug-main {
+    display: flex;
+    align-items: stretch;
+}
+.bug-clock {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    padding: 0 16px;
+    background: var(--row-bg);
+    border-left: 1px solid rgba(5, 27, 74, 0.14);
+    color: var(--text-dark);
+    white-space: nowrap;
+}
+.bug-clock[hidden] { display: none; }
+.bug-clock-label {
+    font-size: 11.5px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+.bug-clock-time {
+    font-size: 24px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.02em;
+}
+
+/* Tie-break label under the score */
+.tb-label {
+    background: var(--navy);
+    color: #ffffff;
+    font-size: 12.5px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    padding: 4px 14px;
+    white-space: nowrap;
+}
+@keyframes tbIn {
+    from { max-height: 0; padding-top: 0; padding-bottom: 0; opacity: 0; }
+    to   { max-height: 30px; opacity: 1; }
+}
+.tb-label.tb-in { animation: tbIn 0.35s cubic-bezier(0.22, 1, 0.36, 1) both; overflow: hidden; }
 
 /* Current game points: solid navy square, white text */
 .game-box {

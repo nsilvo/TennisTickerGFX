@@ -1376,6 +1376,12 @@ class XMLCacheManager:
                 for m in matches_list
             ]
 
+        # What's riding on the next point ("2ND SET POINT") for live matches, for the bug and vMix
+        matches_list = [
+            {**m, "point_situation": point_situation_label(m)} if classify_match_status(m) == "LIVE" else m
+            for m in matches_list
+        ]
+
         if not all_tournaments:
             matches_list = filter_match_tournaments(matches_list)
 
@@ -2166,6 +2172,9 @@ DEFAULT_BUG_STYLE = {
     "game_text_color": "#ffffff",
     "set_win_color": "#3ddc84",
     "show_game_box": True,      # untick for matches without live point scoring
+    "show_match_time": False,   # time played beside the score ("MATCH TIME 06:37")
+    "match_time_label": "Match time",
+    "show_situation": True,     # strip under the score: "2ND SET POINT", "7 POINT TIE-BREAK"
 }
 
 
@@ -2209,6 +2218,9 @@ def get_bug_style(overrides=None):
         if not HEX_COLOR_PATTERN.match(str(style[key])):
             style[key] = DEFAULT_BUG_STYLE[key]
     style['show_game_box'] = bool(style['show_game_box'])
+    style['show_match_time'] = style['show_match_time'] in (True, 1, "1", "on", "true")
+    style['show_situation'] = style['show_situation'] in (True, 1, "1", "on", "true")
+    style['match_time_label'] = str(style['match_time_label'] or '').strip()[:24]
 
     # Derived CSS
     r, g, b = _hex_to_rgb(style['row_bg'], (238, 241, 246))
@@ -2251,6 +2263,9 @@ def save_bug_style_from_form(form):
         style[key] = raw
 
     style['show_game_box'] = bool(form.get('show_game_box'))
+    style['show_match_time'] = bool(form.get('show_match_time'))
+    style['show_situation'] = bool(form.get('show_situation'))
+    style['match_time_label'] = (form.get('match_time_label') or '').strip()[:24]
 
     manager.save_setting(BUG_STYLE_SETTING_KEY, json.dumps(style))
     return True, "Bug style saved - overlays pick it up on their next (re)load."
@@ -7124,6 +7139,123 @@ def advantage_points(game1, game2):
     return g1, g2
 
 
+STANDARD_POINTS = ("", "0", "00", "15", "30", "40", "A", "AD")
+
+
+def tiebreak_label(match):
+    """'7 POINT TIE-BREAK' / '10 POINT TIE-BREAK' while a tiebreak is being played, else ''."""
+    def num(v):
+        try:
+            return int(v)
+        except (TypeError, ValueError):
+            return 0
+    if match.get("manual") or "tiebreak_to" in match:
+        to = num(match.get("tiebreak_to"))           # the scoring engine knows
+    else:
+        n = num(match.get("sets_played_count"))
+        g1, g2 = (num(match.get(f"set{n}_p1")), num(match.get(f"set{n}_p2"))) if n else (0, 0)
+        odd = any(str(match.get(k) or "").strip().upper() not in STANDARD_POINTS for k in ("game1", "game2"))
+        to = 7 if g1 == g2 >= 6 else 10 if (odd and g1 == g2 == 0 and n > 1) else -1 if odd else 0
+    return f"{to} POINT TIE-BREAK" if to > 0 else "TIE-BREAK" if to < 0 else ""
+
+
+def feed_situation(match):
+    """
+    Break / set / match point worked out from a feed match's score (TennisTicker doesn't say).
+    Assumes sets to 6 with a 7-point tiebreak at 6-6, best of three, and a 10-point match
+    tiebreak when the points count up at 0-0 in a deciding set. None when nothing is on.
+    """
+    def num(v):
+        try:
+            return int(v)
+        except (TypeError, ValueError):
+            return 0
+    n = num(match.get("sets_played_count"))
+    if n < 1:
+        return None
+    games = [num(match.get(f"set{n}_p1")), num(match.get(f"set{n}_p2"))]
+    sets_won = [0, 0]
+    for i in range(1, n):
+        a, b = num(match.get(f"set{i}_p1")), num(match.get(f"set{i}_p2"))
+        if a != b:
+            sets_won[0 if a > b else 1] += 1
+    raw = [str(match.get(k) or "").strip().upper() for k in ("game1", "game2")]
+    label = tiebreak_label(match)
+    tb_to = 10 if label.startswith("10") else 7 if label else 0
+    if tb_to:
+        pts = [num(x) for x in raw]
+    else:
+        names = {"": 0, "0": 0, "00": 0, "15": 1, "30": 2, "40": 3, "A": 4, "AD": 4}
+        if any(x not in names for x in raw):
+            return None
+        pts = [names[x] for x in raw]
+    server = 1 if str(match.get("player2serve") or "") == "1" else 2 if str(match.get("player2serve") or "") == "2" else 0
+    match_tb = tb_to == 10 and games == [0, 0]
+    best = None
+    for s in (0, 1):
+        o = 1 - s
+        if tb_to:
+            if pts[s] + 1 < tb_to or pts[s] + 1 - pts[o] < 2:
+                continue
+            count = pts[s] - pts[o]
+            wins_set = True
+        else:
+            if not ((pts[s] == 3 and pts[o] <= 2) or pts[s] == 4):
+                continue
+            count = 1 if pts[s] == 4 else 3 - pts[o]
+            g = games[s] + 1
+            wins_set = g >= 6 and g - games[o] >= 2
+        if match_tb or (wins_set and sets_won[s] + 1 >= 2):
+            kind = "match point"
+        elif wins_set:
+            kind = "set point"
+        elif server and server != s + 1:
+            kind = "break point"
+        else:
+            continue
+        rank = {"break point": 1, "set point": 2, "match point": 3}[kind]
+        if best is None or rank > best[0]:
+            best = (rank, {"side": s + 1, "kind": kind, "count": max(1, count)})
+    return best[1] if best else None
+
+
+# matchid -> {"game": key of the current game, "last": last score seen in it, "nth": its chance number,
+#             "counts": {(side, kind): chances so far in this game}}
+_situation_seen = {}
+
+
+def point_situation_label(match):
+    """
+    '2ND SET POINT' / '3 BREAK POINTS' / 'MATCH POINT' for a live match, else ''. Chances already
+    saved in the same game (or tiebreak) are remembered here so the next one is numbered.
+    """
+    mid = str(match.get("matchid") or "")
+    sit = match.get("situation") if (match.get("manual") or "situation" in match) else feed_situation(match)
+    n = match.get("sets_played_count") or 0
+    game_key = f"{n}:{match.get(f'set{n}_p1')}-{match.get(f'set{n}_p2')}"
+    entry = _situation_seen.get(mid)
+    if entry is None or entry["game"] != game_key:
+        entry = _situation_seen[mid] = {"game": game_key, "last": None, "nth": 0, "counts": {}}
+    state_key = f"{match.get('game1')}-{match.get('game2')}"
+    if not sit:
+        entry["last"] = state_key
+        flag = str(match.get("point_flag") or "").upper()
+        return flag if flag in ("GOLDEN POINT", "STAR POINT") else ""
+    kind, count = sit["kind"].upper(), int(sit.get("count") or 1)
+    if state_key != entry["last"]:
+        # A new point: one more chance of this kind in this game (deuce games repeat scores, so count)
+        key = (sit["side"], kind)
+        entry["counts"][key] = entry["counts"].get(key, 0) + 1
+        entry["nth"], entry["last"] = entry["counts"][key], state_key
+    if count > 1:
+        return f"{count} {kind}S"
+    nth = entry["nth"]
+    if nth == 1:
+        return kind
+    suffix = "TH" if 10 <= nth % 100 <= 20 else {1: "ST", 2: "ND", 3: "RD"}.get(nth % 10, "TH")
+    return f"{nth}{suffix} {kind}"
+
+
 def vmix_flat_row(match, sets_to_include=VMIX_SETS_PER_ROW, bios=None):
     """
     Flatten one cached match into a single-level dict of strings,
@@ -7180,6 +7312,10 @@ def vmix_flat_row(match, sets_to_include=VMIX_SETS_PER_ROW, bios=None):
         # At advantage the other side is a single space, which vMix needs to clear a text field.
         "p1_points": p1_points,
         "p2_points": p2_points,
+        # "7 POINT TIE-BREAK" during a tiebreak; a single space otherwise so vMix clears it
+        "tiebreak_label": (tiebreak_label(match) or " ") if is_live else "",
+        # "BREAK POINT" / "2ND SET POINT" / "3 MATCH POINTS"; a single space otherwise
+        "point_situation": (str(match.get("point_situation") or "") or " ") if is_live else "",
 
         # Courtside scoring detail (blank unless the match is scored on /score)
         "serve_number": str(match.get("serve_number") or "") if is_live else "",
@@ -7562,6 +7698,14 @@ def match_clock(m):
     if end and not 0 < end - start < 8 * 3600:
         return 0, 0
     return start, end
+
+
+@app.route('/api/v1/match/<match_id>/clock', methods=['GET'])
+def match_clock_api(match_id):
+    """When a match started (and ended), epoch seconds, plus the server's time - for match time on the bug."""
+    m = resolve_match(matchid=match_id)
+    start, end = match_clock(m) if m else (0, 0)
+    return jsonify({"matchid": str(match_id), "start": start, "end": end, "now": int(time.time())})
 
 
 def match_seeds(m):

@@ -167,6 +167,20 @@ input[type=range] { width: 100%; }
                         Show current-game point box <span class="hint">(untick for matches without live point scoring)</span>
                     </label>
                 </div>
+                <div class="check-row">
+                    <input type="checkbox" name="show_match_time" id="show_match_time" {% if style.show_match_time %}checked{% endif %}>
+                    <label for="show_match_time" style="margin:0; text-transform:none; font-size:0.9rem; color:var(--text-light);">
+                        Show match time <span class="hint">(time played, beside the score)</span>
+                    </label>
+                </div>
+                <div class="check-row">
+                    <input type="checkbox" name="show_situation" id="show_situation" {% if style.show_situation %}checked{% endif %}>
+                    <label for="show_situation" style="margin:0; text-transform:none; font-size:0.9rem; color:var(--text-light);">
+                        Show the point situation under the score <span class="hint">(break / set / match point, tie-break)</span>
+                    </label>
+                </div>
+                <label for="match_time_label">Match time label</label>
+                <input type="text" name="match_time_label" id="match_time_label" maxlength="24" value="{{ style.match_time_label }}" placeholder="Match time">
 
                 <button class="btn" type="submit">Save &amp; Refresh Preview</button>
                 <button class="btn secondary" type="submit" name="form_name" value="reset"

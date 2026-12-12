@@ -615,6 +615,33 @@ def point_flags(state):
     return flags
 
 
+SITUATION_RANK = {"break point": 1, "set point": 2, "match point": 3}
+
+
+def situation(state):
+    """
+    The biggest thing riding on the next point, for graphics: {"side", "kind", "count"} where kind is
+    'match point' / 'set point' / 'break point' and count is how many chances in a row the side has
+    (40-15 = 2). None when nothing is (a server's plain game point isn't shown).
+    """
+    flags = point_flags(state)
+    best = None
+    for side in (1, 2):
+        kind = flags[side]
+        if kind in SITUATION_RANK and (best is None or SITUATION_RANK[kind] > SITUATION_RANK[best[1]]):
+            best = (side, kind)
+    if not best:
+        return None
+    side, kind = best
+    count, sim = 1, state
+    while count < 6:
+        sim = _simulate(sim, 3 - side)          # the other side saves this one...
+        if point_flags(sim)[side] != kind:      # ...does the chance remain?
+            break
+        count += 1
+    return {"side": side, "kind": kind, "count": count}
+
+
 def change_of_ends(state):
     """True when the players change ends before the next point."""
     ensure(state)
@@ -754,6 +781,9 @@ def apply_to_match(match, state, max_sets=11):
     m["serve_number"] = "" if state["winner"] else str(state["serve"])
     m["point_flag"] = (deciding_point(state) + " point").upper() if deciding_point(state) else \
         (flags[1] or flags[2]).upper()
+    # Tiebreak in play: the points it is played to (7, 10, ...), for the "7 POINT TIE-BREAK" label
+    m["tiebreak_to"] = str(_tiebreak_target(state)) if not state["winner"] and in_tiebreak(state) else ""
+    m["situation"] = None if state["winner"] else situation(state)
     m["result_note"] = {"retired": "Ret.", "walkover": "W/O", "default": "Def."}.get(state["end_reason"], "")
     # Finished but not yet marked complete: keeps the court's on-air slot (winner graphics)
     m["awaiting_confirmation"] = awaiting_confirmation(state)

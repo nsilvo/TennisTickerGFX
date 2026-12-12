@@ -319,7 +319,9 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
     {% endif %}
 </head>
 
-<body class="{% if debug_mode %}debug-mode{% endif %}" data-debug-mode="{{ '1' if debug_mode else '0' }}" data-bug-court="{{ bug_court or '' }}">
+<body class="{% if debug_mode %}debug-mode{% endif %}" data-debug-mode="{{ '1' if debug_mode else '0' }}" data-bug-court="{{ bug_court or '' }}"
+      data-show-clock="{{ '1' if bug_style and bug_style.show_match_time else '0' }}"
+      data-show-situation="{{ '0' if bug_style and not bug_style.show_situation else '1' }}" data-clock-label="{{ bug_style.match_time_label if bug_style else '' }}">
 <div id="canvas">
     <div id="safe-container">
         <div id="bug-shell" class="hidden">
@@ -375,6 +377,9 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
     const bugShellEl = document.getElementById('bug-shell');
     let hideTimeoutId = null;
     let enterTimeoutId = null;
+    // Point column / tie-break label state between renders (for their on/off animations)
+    let pointsShown = false, lastPoints = ['', ''], pointsOutTimer = null, tiebreakShown = false;
+    const POINTS_OUT_MS = 320;
     const ENTER_ANIMATION_MS = 800; // shell wipe + staggered content reveal
     const HIDE_TRANSITION_MS = 520; // keep in sync with #bug-shell clip-path transition duration
 
@@ -452,6 +457,36 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
                 return buildPlayerInfoHTML(match, isP1, isServing);
         }
 
+        // ---- What the score shows, in stages (broadcast style) ----
+        // Names only until play starts; games once it has; the point column only while a
+        // game has points in it (it animates on and off); a tie-break label during tie-breaks.
+        const STANDARD_POINTS = ['', '0', '00', '15', '30', '40', 'A', 'AD'];
+        const pointText = v => String(v == null ? '' : v).trim().toUpperCase();
+        const isZeroPoint = v => ['', '0', '00'].includes(pointText(v));
+        function currentSetGames(match) {
+                const n = toInt(match.sets_played_count) || 0;
+                return n ? [toInt(match[`set${n}_p1`]), toInt(match[`set${n}_p2`])] : [0, 0];
+        }
+        function tiebreakTarget(match) {
+                if (match.manual || match.tiebreak_to !== undefined) return toInt(match.tiebreak_to);  // scoring engine knows
+                const [g1, g2] = currentSetGames(match);
+                const odd = [match.game1, match.game2].some(v => !STANDARD_POINTS.includes(pointText(v)));
+                if (g1 === g2 && g1 >= 6) return 7;
+                if (odd && g1 === 0 && g2 === 0 && (toInt(match.sets_played_count) || 0) > 1) return 10;   // match tie-break
+                return odd ? -1 : 0;                                                                         // -1: a tie-break, length unknown
+        }
+        function scoreView(match) {
+                const [g1, g2] = currentSetGames(match);
+                const hasPoints = !(isZeroPoint(match.game1) && isZeroPoint(match.game2));
+                const started = hasPoints || g1 > 0 || g2 > 0 || (toInt(match.sets_played_count) || 0) > 1;
+                const tb = tiebreakTarget(match);
+                return {
+                        started,
+                        showPoints: started && hasPoints,
+                        tiebreak: tb === 0 ? '' : tb > 0 ? `${tb} point tie-break` : 'Tie-break',
+                };
+        }
+
         // Build a single player's sets-row HTML
         function buildPlayerSetsRowHTML(match, isP1) {
                 const prefix = isP1 ? 'p1' : 'p2';
@@ -485,31 +520,41 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
                         cells += `<span class="${cls}" data-key="set_${prefix}_${i}">${disp}</span>`;
                 }
 
-                if (!cells) cells = `<span class="set-cell" data-key="set_${prefix}_1">–</span>`;
+                if (!cells) cells = `<span class="set-cell" data-key="set_${prefix}_1">0</span>`;
                 return `<div class="sets-row">${cells}</div>`;
         }
 
-        // Build a single player's game score cell (dash + navy point box, as per reference)
-        function buildPlayerGameScoreHTML(match, isP1) {
-                const prefix = isP1 ? 'p1' : 'p2';
+        // A single player's point display: '00'/'15'/'30'/'40'/'AD' or tie-break count
+        function pointDisplay(match, isP1) {
                 const gameKey = isP1 ? 'game1' : 'game2';
-                const isAd = v => ['A', 'AD'].includes(String(v || '').trim().toUpperCase());
+                const isAd = v => ['A', 'AD'].includes(pointText(v));
                 // When the other side has advantage this side's 40 is blanked out
-                const gameScore = isAd(match[isP1 ? 'game2' : 'game1']) ? ''
+                return isAd(match[isP1 ? 'game2' : 'game1']) ? ''
                     : isAd(match[gameKey]) ? 'AD'
-                    : (match[gameKey] || '').toString().trim() || '00';
+                    : String(match[gameKey] == null ? '' : match[gameKey]).trim() || '00';
+        }
+
+        // Build a single player's game score cell (dash + navy point box, as per reference).
+        // state: 'on' (showing), 'in' (animating on), 'out' (animating off), 'none' (collapsed)
+        function buildPlayerGameScoreHTML(text, isP1, state) {
+                const prefix = isP1 ? 'p1' : 'p2';
+                const cls = state === 'on' ? '' : ` pts-${state}`;
                 return `
-                    <div class="right-cell">
+                    <div class="right-cell${cls}">
                         <span class="score-dash">-</span>
-                        <div class="game-box" data-key="game_${prefix}">${gameScore}</div>
+                        <div class="game-box" data-key="game_${prefix}">${esc(text)}</div>
                     </div>`;
         }
+        function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch])); }
 
     // Slide/fade the whole shell (logo + score panel) out, then clear the
     // score content only once the exit animation has actually finished so
     // the bug doesn't snap away mid-transition.
     function hideBug() {
         clearTimeout(enterTimeoutId);
+        clearTimeout(pointsOutTimer);
+        pointsShown = false;
+        tiebreakShown = false;
         bugShellEl.classList.remove('visible', 'entering');
         bugShellEl.classList.add('hidden');
         clearTimeout(hideTimeoutId);
@@ -538,18 +583,56 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
         const p1Serving = (p2serve === '1' || p2serve === '0');
         const p2Serving = (p2serve === '2');
 
+        const view = scoreView(match);
+        // Point column: animates on when a game gets its first point, and off (still showing the
+        // game's last score) when the game is won and the points go back to 0-0
+        let pts, ptsState;
+        clearTimeout(pointsOutTimer);
+        if (view.showPoints) {
+                pts = [pointDisplay(match, true), pointDisplay(match, false)];
+                ptsState = pointsShown ? 'on' : 'in';
+                pointsShown = true;
+                lastPoints = pts;
+        } else if (pointsShown && view.started) {
+                pts = lastPoints;
+                ptsState = 'out';
+                pointsShown = false;
+                pointsOutTimer = setTimeout(() => { if (matchData) renderBug(matchData); }, POINTS_OUT_MS);
+        } else {
+                pts = ['', ''];
+                ptsState = 'none';
+                pointsShown = false;
+        }
+        // While the whole bug is wiping on, its own entry animation covers the points too
+        const entering = !bugShellEl.classList.contains('visible') || bugShellEl.classList.contains('entering');
+        if (entering && ptsState === 'in') ptsState = 'on';
+        if (entering && ptsState === 'out') { ptsState = 'none'; clearTimeout(pointsOutTimer); }
+        const setsHTML = isP1 => view.started ? buildPlayerSetsRowHTML(match, isP1) : '<div class="sets-row"></div>';
+        // Strip under the score: what's riding on the point ("2ND SET POINT"), else the tie-break.
+        // Animates on when it appears.
+        const SHOW_SITUATION = document.body.dataset.showSituation !== '0';
+        const stripText = !SHOW_SITUATION ? '' : (String(match.point_situation || '').trim() || view.tiebreak);
+        const tbState = stripText ? (tiebreakShown ? '' : ' tb-in') : '';
+        tiebreakShown = Boolean(stripText);
+
+        fetchClock(match);
         bugEl.innerHTML = `
-            <div class="bug-grid">
+          <div class="bug-main">
+            <div class="bug-grid${view.started ? '' : ' not-started'}">
                 ${buildPlayerLeftHTML(match, true, p1Serving)}
-                <div class="sets">${buildPlayerSetsRowHTML(match, true)}</div>
-                ${buildPlayerGameScoreHTML(match, true)}
+                <div class="sets">${setsHTML(true)}</div>
+                ${buildPlayerGameScoreHTML(pts[0], true, ptsState)}
 
                 ${buildPlayerLeftHTML(match, false, p2Serving)}
-                <div class="sets">${buildPlayerSetsRowHTML(match, false)}</div>
-                ${buildPlayerGameScoreHTML(match, false)}
-            </div>`;
+                <div class="sets">${setsHTML(false)}</div>
+                ${buildPlayerGameScoreHTML(pts[1], false, ptsState)}
+            </div>
+            ${SHOW_CLOCK ? `<div class="bug-clock" id="bug-clock" hidden>${CLOCK_LABEL ? `<span class="bug-clock-label">${esc(CLOCK_LABEL)}</span>` : ''}<span class="bug-clock-time" id="bug-clock-time"></span></div>` : ''}
+          </div>
+            ${stripText ? `<div class="tb-label${tbState}">${esc(stripText)}</div>` : ''}`;
 
         fitAllSurnames();
+        tickClock();
 
         if (forceHidden) {
             hideBug();
@@ -566,6 +649,39 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
         bugShellEl.classList.remove('hidden');
         bugShellEl.classList.add('visible');
     }
+
+    // ---- Match time (optional, set in the bug editor) ----
+    // Start/end come from the server; the clock ticks here, corrected for this machine's clock
+    const SHOW_CLOCK = document.body.dataset.showClock === '1';
+    const CLOCK_LABEL = (document.body.dataset.clockLabel || '').trim();
+    let clock = { id: null, start: 0, end: 0, offset: 0 }, clockFetchedAt = 0;
+    function fetchClock(match) {
+        if (!SHOW_CLOCK || !match) return;
+        const id = String(match.matchid);
+        if (match.sample) { clock = { id, start: Date.now() / 1000 - 397, end: 0, offset: 0 }; return; }  // preview: 06:37
+        if (clock.id === id && Date.now() - clockFetchedAt < 30000) return;
+        clockFetchedAt = Date.now();
+        fetch(`/api/v1/match/${encodeURIComponent(id)}/clock`).then(r => r.ok ? r.json() : null).then(j => {
+            if (!j) return;
+            clock = { id, start: Number(j.start) || 0, end: Number(j.end) || 0, offset: (Number(j.now) || 0) - Date.now() / 1000 };
+            tickClock();
+        }).catch(() => {});
+    }
+    function fmtClock(sec) {
+        sec = Math.max(0, Math.floor(sec));
+        const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+        const two = n => String(n).padStart(2, '0');
+        return h ? `${h}:${two(m)}:${two(s)}` : `${two(m)}:${two(s)}`;
+    }
+    function tickClock() {
+        const box = document.getElementById('bug-clock');
+        if (!box) return;
+        const ok = matchData && clock.start && clock.id === String(matchData.matchid);
+        box.hidden = !ok;
+        if (ok) document.getElementById('bug-clock-time').textContent =
+            fmtClock((clock.end || Date.now() / 1000 + clock.offset) - clock.start);
+    }
+    if (SHOW_CLOCK) setInterval(() => { tickClock(); if (matchData) fetchClock(matchData); }, 1000);
 
     // Playout control hooks for CasparCG and vMix
     function playIn() {
