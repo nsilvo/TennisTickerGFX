@@ -323,6 +323,13 @@ body.screen-mode .wl-line .val { font-size: 0.74rem; }
 .talking li { margin-bottom: 3px; }
 .talking li::marker { color: var(--test-color); }
 .staff-notes { font-size: 0.8rem; color: var(--muted-text); font-style: italic; }
+.wl-line .val { white-space: nowrap; }
+.disc-block { display: flex; flex-direction: column; gap: 4px; }
+.event-path { display: flex; flex-direction: column; gap: 3px; }
+.path-row { display: flex; align-items: center; gap: 8px; font-size: 0.8rem; min-width: 0; }
+.path-row .form-dot { flex: none; }
+.path-score { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.path-opp { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 
 /* Player info tab: large type, each player's text scrolls on its own */
 .players-view { display: flex; flex-direction: column; gap: 14px; }
@@ -340,7 +347,8 @@ body.screen-mode .players-view { flex: 1; min-height: 0; }
 .players-view .ppanel-row { gap: 0.4em !important; }
 .players-view .chip { font-size: 0.85em; padding: 0.22em 0.7em; }
 .players-view .chip strong { font-size: 1.24em; }
-.players-view .wl-line { font-size: 0.95em; }
+.players-view .wl-line { font-size: 0.95em; grid-template-columns: 4.4em 1fr 8.4em; }
+.players-view .disc-block { gap: 0.3em; }
 .players-view .wl-line .val { font-size: 1em; }
 .players-view .wl-line .lbl, .players-view .mini-label { font-size: 0.78em; }
 .players-view .wl-track { height: 0.625em; }
@@ -348,6 +356,8 @@ body.screen-mode .players-view { flex: 1; min-height: 0; }
 .players-view .talking { font-size: 1.25em; line-height: 1.5; padding-left: 1.1em; }
 .players-view .talking li { margin-bottom: 0.4em; }
 .players-view .staff-notes { font-size: 1.1em; margin-top: 0.4em; }
+.players-view .path-row { font-size: 0.95em; gap: 0.5em; }
+.players-view .event-path { gap: 0.2em; }
 /* Cards share their column by content, not equally */
 body.screen-mode .players-view .ppanel { flex: 1 1 auto; grid-template-columns: fit-content(20.5em) minmax(0, 1fr); gap: 0.625em 1.5em; }
 body.screen-mode .players-view .ppanel-stats { gap: 0.5em; }
@@ -1444,7 +1454,49 @@ function staffNotes(d){
         .join(' · ').trim();
 }
 
-function playerPanelHTML(p, who){
+// Career record in the discipline being played (singles / doubles), when it adds to the overall one
+function disciplineLineHTML(lta, doubles, season){
+    const disc = doubles ? 'doubles' : 'singles';
+    const c = recordOf(lta, disc, 'career'), y = recordOf(lta, disc, 'year');
+    const total = recordOf(lta, 'total', 'career');
+    if (!c || !(c[0] + c[1]) || (total && total[0] === c[0] && total[1] === c[1])) return '';
+    return `<div class="disc-block"><div class="mini-label">${doubles ? 'Doubles' : 'Singles'} record</div>
+        ${wlLineHTML('Career', c)}${wlLineHTML(String(season), y)}</div>`;
+}
+
+// Results so far this event, oldest first: "Round 2 · W 6-3 6-1 v Alfie King"
+// (last 5; last 3 in doubles, where two panels share each side of the screen)
+function eventPathHTML(d, m, doubles){
+    const done = (d.matches || [])
+        .filter(r => r.result && String(r.matchid) !== String(m && m.matchid))
+        .sort((a, b) => (+a.timestamp || 0) - (+b.timestamp || 0))
+        .slice(doubles ? -3 : -5);
+    if (!done.length) return '';
+    const roundOf = r => { const parts = String(r.round || '').split('·'); return parts[parts.length - 1].trim(); };
+    return `<div class="event-path"><div class="mini-label">This event so far</div>
+        ${done.map(r => `<div class="path-row"><span class="form-dot ${r.result === 'W' ? 'W' : 'L'}">${esc(r.result)}</span>
+            <span class="path-score">${esc(r.score || '')}</span>
+            <span class="path-opp">v ${esc(r.opponent || 'TBC')}${roundOf(r) ? ` <span class="bio-muted">· ${esc(roundOf(r))}</span>` : ''}</span></div>`).join('')}
+    </div>`;
+}
+
+// TennisTicker's live figures for this side in the match on screen (when it supplies them)
+function ttSideChips(m, who){
+    const d = ttStats.data;
+    if (!d || !m || ttStats.id !== String(m.matchid)) return [];
+    const total = d.periods.find(p => p.label === 'Match') || d.periods[0];
+    const row = key => (total.rows || []).find(r => r.key === key);
+    const chips = [];
+    const count = (key, label) => { const r = row(key); if (r && r[`p${who}`] !== '') chips.push(`<span class="chip">${label} <strong>${esc(r[`p${who}`])}</strong></span>`); };
+    const ratio = (key, label) => { const r = row(key); const pct = r && r[`p${who}_pct`];
+        if (pct != null && r[`p${who}`] && r[`p${who}`] !== '0/0') chips.push(`<span class="chip" title="${esc(r[`p${who}`])}">${label} <strong>${pct}%</strong></span>`); };
+    count('ace', 'Aces'); count('dft', 'DF'); ratio('s1p', '1st in'); ratio('s1w', '1st won'); ratio('s2w', '2nd won');
+    const bp = row('bpw');
+    if (bp && bp[`p${who}`] && bp[`p${who}`] !== '0/0') chips.push(`<span class="chip">BP won <strong>${esc(bp[`p${who}`])}</strong></span>`);
+    return chips;
+}
+
+function playerPanelHTML(p, who, m){
     const d = playerCache.get(p.key);
     const style = `style="--side-color:${SIDE_COLORS[who]}"`;
     if (!d){
@@ -1453,9 +1505,16 @@ function playerPanelHTML(p, who){
     }
     const lta = d.lta || {};
     const season = seasonOf(lta);
+    const padel = d.padel || {};
+    const fip = d.fip || {};
+    const doubles = m ? (sidePlayers(m, who).length > 1 || isPadel(m)) : false;
     const sub = [];
     if (lta.year_of_birth) sub.push(`Age ${season - parseInt(lta.year_of_birth, 10)}`);
+    else if (padel.age || fip.age) sub.push(`Age ${esc(padel.age || fip.age)}`);
     else if (d.born) sub.push(esc(d.born));
+    if (padel.height) sub.push(`${(padel.height / 100).toFixed(2)} m`);
+    else if (fip.height) sub.push(esc(fip.height));
+    if ((fip.coaches || []).length) sub.push(`Coach ${esc(fip.coaches.join(', '))}`);
     if (lta.county) sub.push(esc(lta.county));
     else if (d.hometown) sub.push(esc(d.hometown));
     if (d.plays) sub.push(esc(d.plays));
@@ -1477,14 +1536,33 @@ function playerPanelHTML(p, who){
         if (es.tiebreaks_won + es.tiebreaks_lost) eventChips.push(`<span class="chip">TB <strong>${es.tiebreaks_won}-${es.tiebreaks_lost}</strong></span>`);
         if (es.match_tiebreaks_won + es.match_tiebreaks_lost) eventChips.push(`<span class="chip">MTB <strong>${es.match_tiebreaks_won}-${es.match_tiebreaks_lost}</strong></span>`);
         if (es.time_on_court_sec) eventChips.push(`<span class="chip">On court <strong>${fmtElapsed(es.time_on_court_sec)}</strong></span>`);
+        if (es.timed_matches > 1) eventChips.push(`<span class="chip" title="Longest ${fmtElapsed(es.longest_match_sec)}">Avg match <strong>${fmtElapsed(es.avg_match_sec)}</strong></span>`);
+        const mtb = es.match_tiebreaks_won + es.match_tiebreaks_lost, dec = es.deciding_won + es.deciding_lost;
+        if (dec && dec !== mtb) eventChips.push(`<span class="chip">Deciding sets <strong>${es.deciding_won}-${es.deciding_lost}</strong></span>`);
+        if (es.straight_sets_wins) eventChips.push(`<span class="chip">Straight-sets wins <strong>${es.straight_sets_wins}</strong></span>`);
+        if (es.comebacks) eventChips.push(`<span class="chip" title="Won after losing the first set">Comebacks <strong>${es.comebacks}</strong></span>`);
+        if (es.bagels_given + es.bagels_received) eventChips.push(`<span class="chip" title="6-0 sets won-lost">6-0 sets <strong>${es.bagels_given}-${es.bagels_received}</strong></span>`);
     }
+    // Serve stats from matches scored courtside on the Score tab
+    const sv = es.serve || {};
+    const serveChips = [];
+    if (sv.serve_points >= 10){
+        serveChips.push(`<span class="chip">Aces <strong>${sv.aces}</strong></span>`, `<span class="chip">DF <strong>${sv.double_faults}</strong></span>`);
+        if (sv.first_serve_pct != null) serveChips.push(`<span class="chip">1st in <strong>${sv.first_serve_pct}%</strong></span>`);
+        if (sv.break_points) serveChips.push(`<span class="chip">BP won <strong>${sv.break_points_won}/${sv.break_points}</strong></span>`);
+    }
+    const liveChips = ttSideChips(m, who);
     const chips = [];
-    const padel = d.padel || {};
     if (padel.ranking) chips.push(`<span class="chip" title="Official pro ranking (Padel API)">Pro rank <strong>#${esc(padel.ranking)}</strong></span>`);
     if (padel.elo) chips.push(`<span class="chip" title="Padel API Elo rating">Elo <strong>${esc(padel.elo)}</strong></span>`);
     if ((padel.partner || {}).name) chips.push(`<span class="chip">Pro partner <strong>${esc(padel.partner.name)}</strong></span>`);
     // FIP website fills what Padel API didn't give (e.g. FIP Beyond rankings, career record)
-    const fip = d.fip || {};
+    if (padel.points || fip.points) chips.push(`<span class="chip" title="Ranking points">Points <strong>${esc(padel.points || fip.points)}</strong></span>`);
+    const sideText = fip.position || ({ backhand: 'Left', drive: 'Right' }[String(padel.side || '').toLowerCase()] || '');
+    if (sideText && !/side/i.test(d.plays || '')) chips.push(`<span class="chip" title="Court side">Side <strong>${esc(sideText)}</strong></span>`);
+    const fs = fip.season || {};
+    if ((fs.wl || []).length && fs.wl[0] + fs.wl[1]) chips.push(`<span class="chip">FIP ${esc(fs.year || '')} <strong>${fs.wl[0]}-${fs.wl[1]}</strong></span>`);
+    if ((fip.career || {}).best_rank) chips.push(`<span class="chip" title="Career-high FIP ranking">Best <strong>#${esc(fip.career.best_rank)}</strong></span>`);
     if (fip.rank && !padel.ranking) chips.push(`<span class="chip" title="${esc(fip.ranking || 'FIP ranking')}">FIP <strong>#${esc(fip.rank)}</strong></span>`);
     if (((fip.career || {}).wl || []).length && fip.career.wl[0] + fip.career.wl[1]) chips.push(`<span class="chip">FIP W-L <strong>${fip.career.wl[0]}-${fip.career.wl[1]}</strong></span>`);
     if ((fip.partner || {}).name && !(padel.partner || {}).name) chips.push(`<span class="chip">FIP partner <strong>${esc(fip.partner.name)}</strong></span>`);
@@ -1496,8 +1574,16 @@ function playerPanelHTML(p, who){
         ? `<span><span class="mini-label">Form</span><span class="form-dots" title="Oldest to newest">${form.map(r => `<span class="form-dot ${r === 'W' ? 'W' : 'L'}">${r}</span>`).join('')}</span></span>` : '';
     const chart = titlesChartSVG(lta);
 
-    // The W-L bars already show a plain career record; keep it only when it says more
-    const points = (d.talking_points || []).filter(t => !(t.startsWith('Career record of') && !t.includes('—')));
+    // The W-L bars already show a plain career record; keep it only when it says more.
+    // Sentences that only repeat a chip shown above are dropped too, to leave room on screen.
+    const shown = [];
+    if (es.matches) shown.push(/ in (deciding sets|tiebreaks|match tiebreaks) this event\.$/, /^Won \d+% of games this event/, /^Has come from a set down/);
+    if (es.time_on_court_sec) shown.push(/ has spent .* on court this event/);
+    if (serveChips.length) shown.push(/^Courtside stats:/);
+    if (sideText) shown.push(/^Plays the .* side\.$/);
+    if (fs.wl && fs.wl[0] + fs.wl[1]) shown.push(/ on the FIP tour in \d{4}\.$/);
+    const points = (d.talking_points || []).filter(t => !(t.startsWith('Career record of') && !t.includes('—'))
+        && !shown.some(re => re.test(t)));
     if (!Object.keys(lta).length && d.career) points.push(d.career);
     const notes = staffNotes(d);
 
@@ -1510,10 +1596,14 @@ function playerPanelHTML(p, who){
         </div>
         <div class="ppanel-stats">
             ${chips.length ? `<div class="ppanel-row" style="gap:6px">${chips.join('')}</div>` : ''}
+            ${liveChips.length ? `<div class="ppanel-row" style="gap:6px" title="This match, live from TennisTicker${doubles ? ' (pair)' : ''}"><span class="mini-label">This match</span>${liveChips.join('')}</div>` : ''}
             ${eventChips.length ? `<div class="ppanel-row" style="gap:6px" title="This event, from our own results">${eventChips.join('')}</div>` : ''}
+            ${serveChips.length ? `<div class="ppanel-row" style="gap:6px" title="This event, from matches scored courtside"><span class="mini-label">Courtside</span>${serveChips.join('')}</div>` : ''}
             ${wlLineHTML('Career', recordOf(lta, 'total', 'career'))}
             ${wlLineHTML(String(season), recordOf(lta, 'total', 'year'))}
+            ${disciplineLineHTML(lta, doubles, season)}
             ${formHTML}
+            ${eventPathHTML(d, m, doubles)}
             ${chart ? `<div><div class="mini-label">Titles · ${nWon} won, ${nFinal} final${nFinal === 1 ? '' : 's'}</div>${chart}</div>` : ''}
         </div>
         ${points.length || notes ? `<div class="talking-wrap" data-key="${esc(p.key)}" tabindex="0">
@@ -1931,7 +2021,7 @@ function focusDashboardHTML(court, mode){
         <button type="button" role="tab" class="view-tab${tab === 'score' ? ' active' : ''}" data-tab="score" aria-selected="${tab === 'score'}">✍️ Score</button>
         <button type="button" role="tab" class="view-tab${tab === 'search' ? ' active' : ''}" data-tab="search" aria-selected="${tab === 'search'}">🔍 Search</button>
     </div>`;
-    const panels = who => sidePlayers(current, who).map(p => playerPanelHTML(p, who)).join('');
+    const panels = who => sidePlayers(current, who).map(p => playerPanelHTML(p, who, current)).join('');
 
     const body = tab === 'search' ? '<div class="search-host" id="search-host"></div>'
         : tab === 'score' ? manualScoreHTML(current, live)
