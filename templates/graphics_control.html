@@ -1,0 +1,298 @@
+<!--
+File: templates/graphics_control.html
+Description: Show/hide buttons for one court's graphics (score bug, player names, bumper, score card,
+             winner), for vMix or any player showing /caspar/court/, with a live preview of that page.
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    {% include "_theme_head.html" %}
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Graphics control · {{ court }}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/ui.css') }}">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.min.js"></script>
+    <style>
+    .gc-layout { display: grid; grid-template-columns: minmax(340px, 1fr) minmax(420px, 1.25fr); gap: 18px; align-items: start; }
+    .gc-preview-col { position: sticky; top: 72px; }
+    @media (max-width: 980px){ .gc-layout { grid-template-columns: 1fr; } .gc-preview-col { position: static; } }
+
+    .gc-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+    .gc-head h1 { margin: 0; font-size: 1.35rem; }
+    .gc-conn { font-size: 0.8rem; display: inline-flex; align-items: center; gap: 6px; color: var(--text-muted); }
+    .gc-conn.ok { color: var(--success); }
+    .gc-conn.bad { color: var(--danger); }
+
+    .gc-match { display: grid; gap: 8px; margin-bottom: 14px; }
+    .gc-match .lbl { font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-faint); }
+    .gc-match .names { font-weight: 600; }
+    .gc-match .meta { font-size: 0.85rem; color: var(--text-muted); }
+    .gc-match .score { font-family: var(--mono); font-size: 0.9rem; }
+
+    .gc-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+    .gc-tile { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; text-align: left;
+        min-height: 104px; padding: 14px; border-radius: var(--radius); border: 2px solid var(--border-strong);
+        background: var(--surface); color: var(--text); font: inherit; cursor: pointer; transition: background .15s, border-color .15s; }
+    .gc-tile:hover { border-color: var(--text-faint); }
+    .gc-tile .t { font-weight: 650; font-size: 1rem; }
+    .gc-tile .s { font-size: 0.78rem; color: var(--text-muted); line-height: 1.3; }
+    .gc-tile .key { position: absolute; top: 10px; right: 12px; font-family: var(--mono); font-size: 0.72rem; color: var(--text-faint);
+        border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; }
+    .gc-tile .pill { margin-top: auto; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+        padding: 3px 8px; border-radius: 999px; background: var(--surface-2); color: var(--text-muted); }
+    .gc-tile.on { border-color: #c0262d; background: rgba(192, 38, 45, 0.08); }
+    .gc-tile.on .pill { background: #c0262d; color: #fff; }
+    .gc-tile.aside { border-color: var(--warning); background: var(--warning-soft); }
+    .gc-tile.aside .pill { background: var(--warning); color: #fff; }
+    .gc-tile.busy { opacity: 0.6; pointer-events: none; }
+    .gc-tile:disabled { cursor: not-allowed; opacity: 0.55; }
+
+    .gc-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+    .gc-note { font-size: 0.82rem; color: var(--text-muted); margin: 12px 0 0; }
+
+    .gc-screen { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--radius-sm);
+        background-color: #1b2420;
+        background-image: linear-gradient(45deg, #222d28 25%, transparent 25%), linear-gradient(-45deg, #222d28 25%, transparent 25%),
+            linear-gradient(45deg, transparent 75%, #222d28 75%), linear-gradient(-45deg, transparent 75%, #222d28 75%);
+        background-size: 24px 24px; background-position: 0 0, 0 12px, 12px -12px, -12px 0; }
+    .gc-screen iframe { position: absolute; top: 0; left: 0; width: 1920px; height: 1080px; border: 0; transform-origin: 0 0; background: transparent; }
+
+    .gc-links td { vertical-align: middle; }
+    .gc-links .ui-mono { font-size: 0.78rem; word-break: break-all; }
+    details.gc-more summary { cursor: pointer; font-weight: 600; }
+    </style>
+</head>
+<body>
+<header class="ui-topbar">
+    <span class="ui-brand">Scores<small>Graphics control</small></span>
+    {% from "_nav.html" import ui_nav with context %}
+    <nav class="ui-nav">{{ ui_nav() }}
+    </nav>
+</header>
+<main class="ui-page">
+    <div class="gc-head">
+        <a class="ui-btn sm ghost" href="/control/">← Courts</a>
+        <h1>{{ court }}</h1>
+        <span class="gc-conn" id="conn"><span class="ui-dot"></span><span id="conn-text">Connecting…</span></span>
+    </div>
+
+    <div class="gc-layout">
+        <div>
+            <section class="ui-card gc-match" id="match-card">
+                <div><div class="lbl">On court</div><div class="names" id="cur-names">—</div>
+                    <div class="meta"><span id="cur-status"></span> <span class="score" id="cur-score"></span></div></div>
+                <div id="next-wrap" hidden><div class="lbl">The bumper introduces</div><div class="names" id="next-names"></div>
+                    <div class="meta" id="next-meta"></div></div>
+            </section>
+
+            <section class="ui-card">
+                <div class="gc-tiles" id="tiles"></div>
+                <div class="gc-actions">
+                    <button class="ui-btn" type="button" id="clear-bottom" title="Esc">Take off names / bumper / score card / winner</button>
+                    <button class="ui-btn" type="button" id="next-match">Move on to the next match</button>
+                </div>
+                <p class="gc-note">Only one of names, bumper, score card and winner is on at a time: putting one on takes the
+                   others off. The score bug steps aside while the bumper, score card or winner is up and comes back after.
+                   When a match finishes the overlay puts the winner up by itself. Keys <span class="ui-mono">1</span>–<span class="ui-mono">5</span>
+                   switch the graphics, <span class="ui-mono">Esc</span> takes the bottom one off.</p>
+            </section>
+
+            <section class="ui-card" style="margin-top:14px">
+                <details class="gc-more">
+                    <summary>Links for vMix and Stream Deck</summary>
+                    <p class="ui-hint" style="margin:10px 0 6px">Overlay: add as a vMix Web Browser input, 1920 × 1080, on an overlay channel.</p>
+                    <div style="display:flex;gap:8px;align-items:center">
+                        <span class="ui-mono" style="font-size:0.82rem;word-break:break-all;flex:1" id="overlay-url"></span>
+                        <button class="ui-btn sm" type="button" data-copy-from="overlay-url">Copy</button>
+                    </div>
+                    <p class="ui-hint" style="margin:14px 0 6px">Show / hide links (plain GET, for a Stream Deck "Website" button
+                       in the background, or a vMix script):</p>
+                    <div class="ui-table-wrap"><table class="ui-table gc-links" id="link-table"></table></div>
+                </details>
+            </section>
+        </div>
+
+        <div class="gc-preview-col">
+            <section class="ui-card">
+                <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">
+                    <strong>Preview</strong>
+                    <span class="ui-faint" style="font-size:0.82rem">what the overlay is showing now</span>
+                    <span class="ui-spacer" style="flex:1"></span>
+                    <button class="ui-btn sm ghost" type="button" id="reload-preview">Reload</button>
+                </div>
+                <div class="gc-screen" id="screen">
+                    <iframe id="preview" title="Overlay preview" src="/caspar/court/?court={{ court | urlencode }}&preview=1"></iframe>
+                </div>
+            </section>
+        </div>
+    </div>
+</main>
+
+<script id="gc-config" type="application/json">{{ {
+    "court": court,
+    "base": base,
+    "state": graphics_state,
+    "data": data
+} | tojson }}</script>
+<script>
+const CFG = JSON.parse(document.getElementById('gc-config').textContent);
+const COURT = String(CFG.court || '').trim();
+const C = encodeURIComponent(COURT);
+let state = CFG.state || {};
+let data = CFG.data || { current: null, next: null };
+
+const GRAPHICS = [
+    { id: 'bug',         title: 'Score bug',    sub: 'Live score, top corner' },
+    { id: 'lower_third', title: 'Player names', sub: 'Names and flags' },
+    { id: 'bumper',      title: 'Bumper',       sub: 'Who is about to play' },
+    { id: 'scorecard',   title: 'Score card',   sub: 'Set scores' },
+    { id: 'winner',      title: 'Winner',       sub: 'Result' },
+];
+const BOTTOM = ['lower_third', 'bumper', 'scorecard', 'winner'];
+
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch])); }
+function int(v){ const n = parseInt(v, 10); return isNaN(n) ? 0 : n; }
+function sideName(raw){
+    return String(raw || '').split('/').map(p => p.replace(/\((?:[A-Za-z.&]{2,4})?\)/g, '').replace(/\s+/g, ' ').trim())
+        .filter(Boolean).join(' / ');
+}
+function names(m){ return m ? `${sideName(m.player1_full || m.player1) || '—'}  v  ${sideName(m.player2_full || m.player2) || '—'}` : '—'; }
+function sets(m){
+    const out = [];
+    for (let i = 1; i <= Math.max(int(m.sets_played_count), 1); i++){
+        const a = m[`set${i}_p1`], b = m[`set${i}_p2`];
+        if (a !== undefined && a !== null && a !== '' || b !== undefined && b !== null && b !== '') out.push(`${int(a)}-${int(b)}`);
+    }
+    return out.join('  ');
+}
+function hasWinner(m){ return !!m && (String(m.winner || '') === '1' || String(m.winner || '') === '2'); }
+
+// ---------- Tiles ----------
+const tilesEl = document.getElementById('tiles');
+tilesEl.innerHTML = GRAPHICS.map((g, i) =>
+    `<button type="button" class="gc-tile" data-g="${g.id}"><span class="key">${i + 1}</span>
+        <span class="t">${g.title}</span><span class="s" data-sub>${g.sub}</span><span class="pill" data-pill>Off</span></button>`).join('');
+
+function render(){
+    const bottomUp = GRAPHICS.find(g => ['bumper', 'scorecard', 'winner'].includes(g.id) && state[g.id]);
+    const winnerReady = hasWinner(data.current);
+    tilesEl.querySelectorAll('.gc-tile').forEach(t => {
+        const id = t.dataset.g, on = !!state[id];
+        const aside = id === 'bug' && on && bottomUp;
+        t.classList.toggle('on', on && !aside);
+        t.classList.toggle('aside', !!aside);
+        t.querySelector('[data-pill]').textContent = aside ? 'Stepped aside' : (on ? 'On air' : 'Off');
+        const g = GRAPHICS.find(x => x.id === id);
+        let sub = g.sub;
+        if (aside) sub = `Back when the ${bottomUp.title.toLowerCase()} goes`;
+        if (id === 'winner' && !winnerReady && !on) sub = 'No result yet';
+        if (id === 'bumper' && data.next && !aside) sub = names(data.next);
+        t.querySelector('[data-sub]').textContent = sub;
+        if (id === 'winner') t.disabled = !winnerReady && !on;
+    });
+}
+
+function renderMatch(){
+    const cur = data.current, nxt = data.next;
+    document.getElementById('cur-names').textContent = cur ? names(cur) : 'No match on this court';
+    document.getElementById('cur-status').textContent = cur ? (cur.matchstatus || '') : '';
+    document.getElementById('cur-score').textContent = cur ? sets(cur) : '';
+    const showNext = nxt && (!cur || String(nxt.matchid) !== String(cur.matchid));
+    document.getElementById('next-wrap').hidden = !showNext;
+    if (showNext){
+        document.getElementById('next-names').textContent = names(nxt);
+        document.getElementById('next-meta').textContent = [nxt.matchname, nxt.schedtime].filter(Boolean).join(' · ');
+    }
+    render();
+}
+
+async function send(graphic, action, tile){
+    if (tile) tile.classList.add('busy');
+    try {
+        const r = await fetch(`/api/v1/graphics/${C}/${graphic}/${action}`, { method: 'POST' });
+        const j = await r.json();
+        if (j && j.state){ state = j.state; render(); }
+    } catch(e){
+        alert('Could not reach the server - check the connection and try again.');
+    } finally {
+        if (tile) tile.classList.remove('busy');
+    }
+}
+function toggle(id){
+    const t = tilesEl.querySelector(`[data-g="${id}"]`);
+    if (!t || t.disabled) return;
+    send(id, state[id] ? 'hide' : 'show', t);
+}
+tilesEl.addEventListener('click', ev => {
+    const t = ev.target.closest('.gc-tile');
+    if (t) toggle(t.dataset.g);
+});
+async function clearBottom(){
+    for (const g of BOTTOM) if (state[g]) await send(g, 'hide');
+}
+document.getElementById('clear-bottom').onclick = clearBottom;
+document.getElementById('next-match').onclick = async () => {
+    if (!confirm(`End the result hold on ${COURT} and move on to its next match?`)) return;
+    try { await fetch(`/api/v1/court/${C}/next`, { method: 'POST' }); } catch(e){}
+    refreshData();
+};
+document.addEventListener('keydown', ev => {
+    if (ev.target.closest('input, textarea, select') || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    const n = parseInt(ev.key, 10);
+    if (n >= 1 && n <= GRAPHICS.length){ ev.preventDefault(); toggle(GRAPHICS[n - 1].id); }
+    else if (ev.key === 'Escape'){ ev.preventDefault(); clearBottom(); }
+});
+
+// ---------- Live updates ----------
+let dataTimer = null;
+async function refreshData(){
+    try { data = await (await fetch(`/api/v1/court/${C}/gfx`)).json(); renderMatch(); } catch(e){}
+}
+function refreshDataSoon(){ clearTimeout(dataTimer); dataTimer = setTimeout(refreshData, 400); }
+async function refreshState(){
+    try { const j = await (await fetch(`/api/v1/graphics/${C}`)).json(); if (j && j.state){ state = j.state; render(); } } catch(e){}
+}
+
+const connEl = document.getElementById('conn'), connText = document.getElementById('conn-text');
+function setConn(ok){ connEl.className = 'gc-conn ' + (ok ? 'ok' : 'bad'); connText.textContent = ok ? 'Live' : 'Reconnecting…'; }
+const socket = io(window.location.origin);
+socket.on('connect', () => { setConn(true); socket.emit('subscribe', { court: COURT }); refreshState(); refreshData(); });
+socket.on('disconnect', () => setConn(false));
+socket.on('graphic_command', d => {
+    if (!d || String(d.court) !== COURT) return;
+    state = d.state || state; render();
+});
+socket.on('match_update', refreshDataSoon);
+setInterval(refreshState, 15000);
+setInterval(refreshData, 30000);
+
+// ---------- Preview (1920x1080 scaled to fit) ----------
+const screen = document.getElementById('screen'), frame = document.getElementById('preview');
+new ResizeObserver(() => { frame.style.transform = `scale(${screen.clientWidth / 1920})`; }).observe(screen);
+document.getElementById('reload-preview').onclick = () => { frame.src = frame.src; };
+
+// ---------- Links ----------
+const overlay = `${CFG.base}/caspar/court/?court=${C}`;
+document.getElementById('overlay-url').textContent = overlay;
+document.getElementById('link-table').innerHTML = GRAPHICS.map(g => {
+    const show = `${CFG.base}/api/v1/graphics/${C}/${g.id}/show`, hide = `${CFG.base}/api/v1/graphics/${C}/${g.id}/hide`;
+    return `<tr><td><strong>${g.title}</strong></td>
+        <td><button class="ui-btn sm" type="button" data-copy="${esc(show)}">Copy show</button>
+            <button class="ui-btn sm" type="button" data-copy="${esc(hide)}">Copy hide</button></td>
+        <td class="ui-mono">${esc(show)}</td></tr>`;
+}).join('') + `<tr><td><strong>Next match</strong></td><td><button class="ui-btn sm" type="button" data-copy="${esc(CFG.base + '/api/v1/court/' + C + '/next')}">Copy</button></td>
+        <td class="ui-mono">${esc(CFG.base + '/api/v1/court/' + C + '/next')}</td></tr>`;
+document.addEventListener('click', async ev => {
+    const b = ev.target.closest('[data-copy], [data-copy-from]');
+    if (!b) return;
+    const text = b.dataset.copy || document.getElementById(b.dataset.copyFrom).textContent;
+    const was = b.textContent;
+    try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; }
+    catch(e){ prompt('Copy this link', text); }
+    setTimeout(() => b.textContent = was, 1500);
+});
+
+renderMatch();
+</script>
+</body>
+</html>

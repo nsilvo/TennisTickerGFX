@@ -97,6 +97,7 @@ body.debug-mode #debug-note { display: block; }
 
 <script id="court-config" type="application/json">{{ {
     "court": court,
+    "preview": preview,
     "state": graphics_state,
     "match": match_data or None
 } | tojson }}</script>
@@ -186,6 +187,8 @@ function applyState(){
 }
 
 function sendCommand(graphic, action){
+    // A preview copy (control page) only follows; the on-air copy makes the automatic changes
+    if (CFG.preview) return;
     // Route through the API so state stays canonical and every open copy follows
     fetch(`/api/v1/graphics/${encodeURIComponent(COURT)}/${graphic}/${action}`, { method: 'POST' }).catch(() => {});
 }

@@ -1,0 +1,72 @@
+<!--
+File: templates/graphics_control_index.html
+Description: Pick a court to control its graphics, with the overlay link to load into vMix.
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    {% include "_theme_head.html" %}
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Graphics control</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/ui.css') }}">
+</head>
+<body>
+<header class="ui-topbar">
+    <span class="ui-brand">Scores<small>Graphics control</small></span>
+    {% from "_nav.html" import ui_nav with context %}
+    <nav class="ui-nav">{{ ui_nav() }}
+    </nav>
+</header>
+<main class="ui-page">
+    <div class="ui-page-head">
+        <div>
+            <h1>Graphics control</h1>
+            <p>Buttons to put each court's graphics on and off air without CasparCG. In vMix, add the court's
+               <strong>overlay link</strong> as a Web Browser input (1920 × 1080) and put it on an overlay channel,
+               then open the court's control page here on any computer or tablet.</p>
+        </div>
+    </div>
+    <section class="ui-card">
+        <div class="ui-table-wrap">
+        <table class="ui-table">
+            <thead><tr><th>Court</th><th>Overlay link for vMix</th><th></th></tr></thead>
+            <tbody>
+            {% for c in courts %}
+            <tr>
+                <td><strong>{{ c.court }}</strong></td>
+                <td class="ui-mono" style="font-size:0.85rem">{{ c.overlay }}</td>
+                <td style="text-align:right;white-space:nowrap">
+                    <button class="ui-btn sm" type="button" data-copy="{{ c.overlay }}">Copy</button>
+                    <a class="ui-btn sm primary" href="{{ c.control }}">Control</a>
+                </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="3" class="ui-empty">No courts yet - they appear once the order of play or the feed has matches.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        </div>
+        <form id="other-court" style="display:flex;gap:8px;align-items:center;margin-top:14px;flex-wrap:wrap">
+            <label for="other" class="ui-muted" style="font-size:0.88rem">Another court (exactly as in its overlay link):</label>
+            <input class="ui-input" id="other" style="max-width:220px" placeholder="e.g. 6 or LTA-OC-1">
+            <button class="ui-btn sm" type="submit">Control</button>
+        </form>
+    </section>
+</main>
+<script>
+document.getElementById('other-court').onsubmit = ev => {
+    ev.preventDefault();
+    const v = document.getElementById('other').value.trim();
+    if (v) location.href = '/control/' + encodeURIComponent(v);
+};
+document.addEventListener('click', async ev => {
+    const b = ev.target.closest('[data-copy]');
+    if (!b) return;
+    try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copied'; }
+    catch(e){ prompt('Copy this link', b.dataset.copy); }
+    setTimeout(() => b.textContent = 'Copy', 1500);
+});
+</script>
+</body>
+</html>

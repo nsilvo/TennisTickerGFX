@@ -7715,9 +7715,50 @@ def caspar_court_page():
         court=court,
         match_data=match_data,
         debug_mode=debug_mode,
+        # ?preview=1: a copy on the control page; it follows the state but never sends commands itself
+        preview=request.args.get("preview") == "1",
         bug_style=get_bug_style(),
         graphics_state=get_graphics_state(court)
     )
+
+
+def control_court_list():
+    """Courts for the graphics control index: stream (pinned) courts first, then the rest in court order."""
+    courts = set()
+    if manager is not None:
+        courts = {str(m.get("court") or "").strip() for m in manager.get_latest_data() if m.get("court")}
+    pinned = [c for c in pinned_courts_for_display() if c in courts]
+    return pinned + sorted((c for c in courts if c and c not in pinned), key=court_sort_key)
+
+
+@app.route('/control')
+@app.route('/control/')
+@admin_required
+def graphics_control_index():
+    """Pick a court to control its graphics (for vMix or any player showing /caspar/court/)."""
+    from urllib.parse import quote
+    base = request.host_url.rstrip('/')
+    courts = [{"court": c, "control": f"/control/{quote(c, safe='')}",
+               "overlay": f"{base}/caspar/court/?court={quote(c, safe='')}"} for c in control_court_list()]
+    response = make_response(render_template('graphics_control_index.html', courts=courts))
+    response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
+    return response
+
+
+@app.route('/control/<path:court>')
+@admin_required
+def graphics_control(court):
+    """Show/hide buttons for one court's graphics, with a live preview of its /caspar/court/ page."""
+    court = str(court).strip()
+    response = make_response(render_template(
+        'graphics_control.html',
+        court=court,
+        base=request.host_url.rstrip('/'),
+        graphics_state=get_graphics_state(court),
+        data=gfx_matches(court=court),
+    ))
+    response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
+    return response
 
 
 # ====================================================================
