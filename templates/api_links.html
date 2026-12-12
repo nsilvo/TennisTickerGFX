@@ -13,17 +13,17 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
 <title>API Links</title>
 <style>
 :root {
-    --text-light: #f5f5f7;
-    --muted-text: #a0a0b0;
-    --test-color: #ffc107;
-    --success-color: #3ddc84;
-    --border-soft: #333344;
+    --text-light: #0f1f17;
+    --muted-text: #5a6b61;
+    --test-color: #1f6f43;
+    --success-color: #15803d;
+    --border-soft: #dde5df;
 }
 * { box-sizing: border-box; }
 body {
     font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     margin: 0; padding: 32px 16px 48px;
-    background: radial-gradient(circle at top, #202035 0, #0b0b11 55%, #05050a 100%);
+    background: #f4f6f3;
     color: var(--text-light); line-height: 1.5; min-height: 100vh;
 }
 .container { max-width: 1100px; margin: 0 auto; }
@@ -33,8 +33,8 @@ h2 { font-size: 1rem; }
 
 .nav-bar {
     position: sticky; top: 0; z-index: 1000;
-    background: linear-gradient(180deg, rgba(10,10,17,0.98) 0%, rgba(10,10,17,0.95) 50%, rgba(10,10,17,0) 100%);
-    border-bottom: 1px solid rgba(255,255,255,0.08);
+    background: linear-gradient(180deg, rgba(255,255,255,0.98) 0%, rgba(255,255,255,0.95) 50%, rgba(255,255,255,0.9) 100%);
+    border-bottom: 1px solid rgba(15,31,23,0.08);
     margin: -32px -16px 32px -16px; padding: 12px 16px;
 }
 .nav-content { max-width: 1280px; margin: 0 auto; display: flex; align-items: center; gap: 24px; flex-wrap: wrap; }
@@ -45,36 +45,36 @@ h2 { font-size: 1rem; }
     font-size: 0.85rem; font-weight: 500; text-transform: uppercase; letter-spacing: 0.08em;
     text-decoration: none; color: var(--muted-text); border: 1px solid transparent; transition: all 0.15s ease;
 }
-.nav-links a:hover { color: var(--text-light); background: rgba(255,255,255,0.08); border-color: rgba(255,255,255,0.15); }
-.nav-links a.active { color: var(--test-color); background: rgba(255,193,7,0.16); border-color: rgba(255,193,7,0.5); }
+.nav-links a:hover { color: var(--text-light); background: rgba(15,31,23,0.08); border-color: rgba(15,31,23,0.15); }
+.nav-links a.active { color: var(--test-color); background: rgba(31,111,67,0.16); border-color: rgba(31,111,67,0.5); }
 
 .card {
-    background: rgba(12,12,20,0.86); border: 1px solid var(--border-soft); border-radius: 12px;
-    padding: 20px; box-shadow: 0 10px 30px rgba(0,0,0,0.35); margin-bottom: 20px;
+    background: rgba(255,255,255,0.9); border: 1px solid var(--border-soft); border-radius: 12px;
+    padding: 20px; box-shadow: 0 10px 30px rgba(15,31,23,0.0875); margin-bottom: 20px;
 }
 .card h2 { color: var(--test-color); display: flex; align-items: center; gap: 10px; }
 .pin { font-size: 0.7rem; color: var(--muted-text); border: 1px solid var(--border-soft); border-radius: 999px; padding: 1px 8px; font-weight: 500; }
-.live-dot { width: 8px; height: 8px; border-radius: 50%; background: #3ddc84; box-shadow: 0 0 6px #3ddc84; display: inline-block; }
+.live-dot { width: 8px; height: 8px; border-radius: 50%; background: #15803d; box-shadow: 0 0 6px #15803d; display: inline-block; }
 .match-line { color: var(--muted-text); font-size: 0.85rem; margin: -6px 0 12px; }
 
 .link-row {
     display: grid; grid-template-columns: 180px 1fr auto; gap: 12px; align-items: center;
-    padding: 8px 0; border-top: 1px solid rgba(255,255,255,0.06);
+    padding: 8px 0; border-top: 1px solid rgba(15,31,23,0.06);
 }
 .link-label { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted-text); }
 .link-url {
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.82rem;
-    color: var(--text-light); background: rgba(0,0,0,0.35); border: 1px solid var(--border-soft);
+    color: var(--text-light); background: rgba(15,31,23,0.04); border: 1px solid var(--border-soft);
     border-radius: 6px; padding: 7px 10px; overflow-x: auto; white-space: nowrap;
 }
 .copy-btn {
     padding: 7px 14px; border-radius: 6px; cursor: pointer; font-size: 0.75rem; font-weight: 700;
     letter-spacing: 0.08em; text-transform: uppercase;
-    border: 1px solid rgba(255,193,7,0.7); background: rgba(255,193,7,0.16); color: var(--test-color);
+    border: 1px solid rgba(31,111,67,0.7); background: rgba(31,111,67,0.16); color: var(--test-color);
     min-width: 84px;
 }
-.copy-btn:hover { background: rgba(255,193,7,0.3); }
-.copy-btn.copied { border-color: rgba(61,220,132,0.7); background: rgba(61,220,132,0.16); color: var(--success-color); }
+.copy-btn:hover { background: rgba(31,111,67,0.3); }
+.copy-btn.copied { border-color: rgba(22,163,74,0.7); background: rgba(22,163,74,0.16); color: var(--success-color); }
 .hint { font-size: 0.84rem; color: var(--muted-text); }
 @media (max-width: 760px){ .link-row { grid-template-columns: 1fr; gap: 6px; } }
 </style>
@@ -82,7 +82,7 @@ h2 { font-size: 1rem; }
 <body>
 <nav class="nav-bar">
     <div class="nav-content">
-        <h3 class="nav-title">📊 Dashboard</h3>
+        <h3 class="nav-title">Scores</h3>
         {% from "_nav.html" import nav_links with context %}
         <ul class="nav-links">{{ nav_links() }}
         </ul>
@@ -90,14 +90,14 @@ h2 { font-size: 1rem; }
 </nav>
 
 <div class="container">
-    <h1>🔗 Court API Links</h1>
+    <h1>Court API Links</h1>
     <p class="hint">Click <strong>Copy</strong> to grab a link for vMix Data Sources, browsers, or scripts.
        Court cards refresh automatically; match-specific links follow the current match on each court.</p>
 
     <div id="cards"></div>
 
     <div class="card" id="global-card">
-        <h2>🌍 Tournament-wide</h2>
+        <h2>Tournament-wide</h2>
         <div id="global-rows"></div>
     </div>
 </div>
@@ -190,7 +190,7 @@ async function build(){
 
         const card = document.createElement('div');
         card.className = 'card';
-        card.innerHTML = `<h2>🎾 ${esc(court)} ${pinned ? '<span class="pin">pinned</span>' : ''}</h2>
+        card.innerHTML = `<h2>${esc(court)} ${pinned ? '<span class="pin">pinned</span>' : ''}</h2>
             <div class="match-line">${matchLine}</div>${rows}`;
         cardsEl.appendChild(card);
     });

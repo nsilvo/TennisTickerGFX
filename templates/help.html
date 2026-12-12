@@ -14,18 +14,18 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
     <style>
         /* ===== THEME VARIABLES (match index) ===== */
         :root {
-            --background-dark: #101017;
-            --surface-dark: #181821;
-            --surface-elevated: #222230;
-            --text-light: #f5f5f7;
-            --muted-text: #a0a0b0;
-            --primary-accent: #0d6efd;
-            --primary-accent-soft: rgba(13, 110, 253, 0.15);
-            --success-color: #3ddc84;
-            --error-color: #ff4b5c;
-            --test-color: #ffc107;
-            --border-soft: #333344;
-            --flash-color: #29423b;
+            --background-dark: #f4f6f3;
+            --surface-dark: #ffffff;
+            --surface-elevated: #f3f6f2;
+            --text-light: #0f1f17;
+            --muted-text: #5a6b61;
+            --primary-accent: #1f6f43;
+            --primary-accent-soft: rgba(31,111,67,0.10);
+            --success-color: #15803d;
+            --error-color: #c0262d;
+            --test-color: #1f6f43;
+            --border-soft: #dde5df;
+            --flash-color: #e3f3e8;
         }
 
         /* ===== BASE ===== */
@@ -35,7 +35,7 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
             font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
             margin: 0;
             padding: 32px 16px 48px;
-            background: radial-gradient(circle at top, #202035 0, #0b0b11 55%, #05050a 100%);
+            background: #f4f6f3;
             color: var(--text-light);
             line-height: 1.5;
         }
@@ -60,27 +60,27 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
         a:hover { text-decoration: underline; }
 
         .block {
-            background: rgba(12, 12, 20, 0.8);
+            background: rgba(255,255,255,0.9);
             border: 1px solid var(--border-soft);
             border-radius: 12px;
             padding: 20px;
             margin-top: 16px;
-            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+            box-shadow: 0 10px 30px rgba(15,31,23,0.0875);
         }
 
         code {
-            background: rgba(0, 0, 0, 0.4);
+            background: rgba(15,31,23,0.04);
             padding: 3px 5px;
             border-radius: 4px;
             font-size: 0.95em;
         }
 
         pre {
-            background: rgba(0, 0, 0, 0.4);
+            background: rgba(15,31,23,0.04);
             padding: 10px;
             border-radius: 6px;
             overflow-x: auto;
-            border: 1px solid rgba(255, 255, 255, 0.06);
+            border: 1px solid rgba(15,31,23,0.06);
         }
 
         /* ===== NAVIGATION (match index) ===== */
@@ -88,13 +88,8 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
             position: sticky;
             top: 0;
             z-index: 1000;
-            background: linear-gradient(
-                180deg,
-                rgba(10, 10, 17, 0.98) 0%,
-                rgba(10, 10, 17, 0.95) 50%,
-                rgba(10, 10, 17, 0) 100%
-            );
-            border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+            background: rgba(255,255,255,0.96);
+            border-bottom: 1px solid rgba(15,31,23,0.08);
             padding: 12px 0;
             margin: -32px -16px 32px -16px;
             padding: 12px 16px;
@@ -147,22 +142,22 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
 
         .nav-links a:hover {
             color: var(--text-light);
-            background: rgba(255, 255, 255, 0.08);
-            border-color: rgba(255, 255, 255, 0.15);
+            background: rgba(15,31,23,0.08);
+            border-color: rgba(15,31,23,0.15);
         }
 
         .nav-links a.active {
             color: var(--test-color);
-            background: rgba(255, 193, 7, 0.16);
-            border-color: rgba(255, 193, 7, 0.5);
+            background: rgba(31,111,67,0.16);
+            border-color: rgba(31,111,67,0.5);
         }
 
         /* Buttons */
         .btn {
             padding: 8px 14px;
             border-radius: 6px;
-            border: 1px solid rgba(255, 255, 255, 0.15);
-            background: rgba(255, 255, 255, 0.08);
+            border: 1px solid rgba(15,31,23,0.15);
+            background: rgba(15,31,23,0.08);
             color: var(--text-light);
             cursor: pointer;
             font-weight: 600;
@@ -170,7 +165,7 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
             transition: background 0.15s ease, transform 0.1s ease;
         }
         .btn:hover {
-            background: rgba(255, 255, 255, 0.14);
+            background: rgba(15,31,23,0.14);
             transform: translateY(-1px);
         }
     </style>
@@ -179,7 +174,7 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
 
 <nav class="nav-bar">
     <div class="nav-content">
-        <h3 class="nav-title">📊 Dashboard</h3>
+        <h3 class="nav-title">Scores</h3>
         {% from "_nav.html" import nav_links with context %}
         <ul class="nav-links">{{ nav_links() }}
         </ul>
@@ -188,11 +183,11 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
 
 <div class="container">
 
-    <h1>🎾 Live Score Scraper — Help & Data Reference</h1>
+    <h1>Live Score Scraper — Help & Data Reference</h1>
     <p>This guide explains the API, fields, and includes an in-browser explorer.</p>
     <p><a href="/">⬅ Back to Dashboard</a></p>
 
-    <h2>🛠 API Reference</h2>
+    <h2>API Reference</h2>
     <div class="block">
         <ul>
             <li><strong>GET</strong> /api/v1/scores — all cached matches; response includes tournament_id, last_updated, refresh_interval_seconds, match_count, matches[].</li>
@@ -213,7 +208,7 @@ curl -X POST http://localhost:5000/api/v1/tourid/7140 | jq</code></pre>
         <p><strong>Notes:</strong> all endpoints return JSON; errors include an <code>error</code> field; timestamps are Unix seconds in the match objects and a formatted string in <code>last_updated</code>.</p>
     </div>
 
-    <h2>⚡ API Explorer (in-browser)</h2>
+    <h2>API Explorer (in-browser)</h2>
     <div class="block">
         <p>Run a request against this server directly from your browser.</p>
         <label>Endpoint
@@ -237,7 +232,7 @@ curl -X POST http://localhost:5000/api/v1/tourid/7140 | jq</code></pre>
         <pre id="api-output" style="margin-top:10px; max-height:220px; overflow:auto;">Response will appear here…</pre>
     </div>
 
-    <h2>📑 API Output Fields</h2>
+    <h2>API Output Fields</h2>
     <div class="block">
         <p><strong>Top-level (GET /api/v1/scores)</strong></p>
         <ul>
@@ -288,14 +283,14 @@ curl -X POST http://localhost:5000/api/v1/tourid/7140 | jq</code></pre>
         </ul>
     </div>
 
-    <h2>🎬 Selecting a Match for Scoreboard/Bug</h2>
+    <h2>Selecting a Match for Scoreboard/Bug</h2>
     <div class="block">
         <p>Overlays pick a match in this order:</p>
         <ul>
             <li><code>?court=5</code> in the bug URL targets the best match on that court.</li>
             <li><code>?matchid=123</code> in the URL forces that match (if it exists).</li>
-            <li>No matchid + exactly one live or warm-up match ⇒ that match is used automatically.</li>
-            <li>Multiple live matches without matchid ⇒ overlays may stay empty; pass a matchid.</li>
+            <li>No matchid + exactly one live or warm-up match that match is used automatically.</li>
+            <li>Multiple live matches without matchid overlays may stay empty; pass a matchid.</li>
         </ul>
         <p><strong>Examples:</strong></p>
         <pre><code>Scoreboard: /caspar/scoreboard/?matchid=12345
@@ -308,7 +303,7 @@ Bug:        /caspar/bug/?court=5
         <p><strong>Tip:</strong> Use the dashboard card buttons (“Bug” or “Scoreboard”) to open the overlay with the right court or match pre-filled.</p>
     </div>
 
-    <h2>🎛 vMix Serve Script Guide</h2>
+    <h2>vMix Serve Script Guide</h2>
     <div class="block">
         <p>
             The vMix script in this repo (file: <code>vmix/scripting</code>) automatically toggles serve indicators in your
@@ -505,7 +500,7 @@ Do While True
 Loop</textarea>
     </div>
 
-    <h2>🧾 Example Match JSON</h2>
+    <h2>Example Match JSON</h2>
     <div class="block">
 <pre><code>{
   "matchid": "56789",

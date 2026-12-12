@@ -10,21 +10,21 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>👤 Players</title>
+<title>Players</title>
 <style>
 :root {
-    --text-light: #f5f5f7;
-    --muted-text: #a0a0b0;
-    --test-color: #ffc107;
-    --success-color: #3ddc84;
-    --error-color: #ff4b5c;
-    --border-soft: #333344;
+    --text-light: #0f1f17;
+    --muted-text: #5a6b61;
+    --test-color: #1f6f43;
+    --success-color: #15803d;
+    --error-color: #c0262d;
+    --border-soft: #dde5df;
 }
 * { box-sizing: border-box; }
 body {
     font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     margin: 0; padding: 32px 16px 48px;
-    background: radial-gradient(circle at top, #202035 0, #0b0b11 55%, #05050a 100%);
+    background: #f4f6f3;
     color: var(--text-light); line-height: 1.5; min-height: 100vh;
 }
 .container { max-width: 1100px; margin: 0 auto; }
@@ -33,8 +33,8 @@ h1 { font-size: 1.5rem; }
 
 .nav-bar {
     position: sticky; top: 0; z-index: 1000;
-    background: linear-gradient(180deg, rgba(10,10,17,0.98) 0%, rgba(10,10,17,0.95) 50%, rgba(10,10,17,0) 100%);
-    border-bottom: 1px solid rgba(255,255,255,0.08);
+    background: linear-gradient(180deg, rgba(255,255,255,0.98) 0%, rgba(255,255,255,0.95) 50%, rgba(255,255,255,0.9) 100%);
+    border-bottom: 1px solid rgba(15,31,23,0.08);
     margin: -32px -16px 32px -16px; padding: 12px 16px;
 }
 .nav-content { max-width: 1280px; margin: 0 auto; display: flex; align-items: center; gap: 24px; flex-wrap: wrap; }
@@ -45,25 +45,25 @@ h1 { font-size: 1.5rem; }
     font-size: 0.85rem; font-weight: 500; text-transform: uppercase; letter-spacing: 0.08em;
     text-decoration: none; color: var(--muted-text); border: 1px solid transparent; transition: all 0.15s ease;
 }
-.nav-links a:hover { color: var(--text-light); background: rgba(255,255,255,0.08); border-color: rgba(255,255,255,0.15); }
-.nav-links a.active { color: var(--test-color); background: rgba(255,193,7,0.16); border-color: rgba(255,193,7,0.5); }
+.nav-links a:hover { color: var(--text-light); background: rgba(15,31,23,0.08); border-color: rgba(15,31,23,0.15); }
+.nav-links a.active { color: var(--test-color); background: rgba(31,111,67,0.16); border-color: rgba(31,111,67,0.5); }
 
 .layout { display: grid; grid-template-columns: 340px 1fr; gap: 20px; align-items: start; }
 @media (max-width: 860px){ .layout { grid-template-columns: 1fr; } }
 
 .card {
-    background: rgba(12,12,20,0.86); border: 1px solid var(--border-soft); border-radius: 12px;
-    padding: 20px; box-shadow: 0 10px 30px rgba(0,0,0,0.35);
+    background: rgba(255,255,255,0.9); border: 1px solid var(--border-soft); border-radius: 12px;
+    padding: 20px; box-shadow: 0 10px 30px rgba(15,31,23,0.0875);
 }
 .hint { font-size: 0.84rem; color: var(--muted-text); }
 
 .notice { padding: 10px 14px; border-radius: 8px; margin-bottom: 16px; font-size: 0.9rem; }
-.notice.success { background: rgba(61,220,132,0.14); border: 1px solid rgba(61,220,132,0.5); color: var(--success-color); }
-.notice.error { background: rgba(255,75,92,0.14); border: 1px solid rgba(255,75,92,0.5); color: var(--error-color); }
+.notice.success { background: rgba(22,163,74,0.14); border: 1px solid rgba(22,163,74,0.5); color: var(--success-color); }
+.notice.error { background: rgba(220,38,38,0.14); border: 1px solid rgba(220,38,38,0.5); color: var(--error-color); }
 
 #player-search {
     width: 100%; padding: 9px 12px; border-radius: 8px; margin-bottom: 12px;
-    background: rgba(0,0,0,0.35); border: 1px solid var(--border-soft); color: var(--text-light);
+    background: rgba(15,31,23,0.04); border: 1px solid var(--border-soft); color: var(--text-light);
     font-size: 0.92rem;
 }
 .player-list { max-height: 60vh; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
@@ -72,17 +72,17 @@ h1 { font-size: 1.5rem; }
     padding: 7px 10px; border-radius: 8px; cursor: pointer; border: 1px solid transparent;
     font-size: 0.9rem;
 }
-.player-item:hover { background: rgba(255,255,255,0.06); }
-.player-item.selected { background: rgba(255,193,7,0.12); border-color: rgba(255,193,7,0.45); }
+.player-item:hover { background: rgba(15,31,23,0.06); }
+.player-item.selected { background: rgba(31,111,67,0.12); border-color: rgba(31,111,67,0.45); }
 .player-item .country { font-size: 0.72rem; color: var(--muted-text); }
-.bio-dot { width: 8px; height: 8px; border-radius: 50%; background: rgba(255,255,255,0.15); flex: 0 0 8px; }
+.bio-dot { width: 8px; height: 8px; border-radius: 50%; background: rgba(15,31,23,0.15); flex: 0 0 8px; }
 .bio-dot.has { background: var(--success-color); }
 
 label { display: block; font-size: 0.74rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted-text); margin: 12px 0 4px; }
 .label-hint { font-weight: 400; text-transform: none; letter-spacing: 0; }
 input[type=text], textarea {
     width: 100%; padding: 9px 12px; border-radius: 8px;
-    background: rgba(0,0,0,0.35); border: 1px solid var(--border-soft); color: var(--text-light);
+    background: rgba(15,31,23,0.04); border: 1px solid var(--border-soft); color: var(--text-light);
     font-size: 0.92rem; font-family: inherit;
 }
 textarea { min-height: 80px; resize: vertical; }
@@ -91,16 +91,16 @@ textarea { min-height: 80px; resize: vertical; }
 .btn {
     margin-top: 16px; padding: 10px 20px; border-radius: 8px; cursor: pointer;
     font-size: 0.82rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
-    border: 1px solid rgba(255,193,7,0.7); background: rgba(255,193,7,0.16); color: var(--test-color);
+    border: 1px solid rgba(31,111,67,0.7); background: rgba(31,111,67,0.16); color: var(--test-color);
 }
-.btn:hover { background: rgba(255,193,7,0.3); }
+.btn:hover { background: rgba(31,111,67,0.3); }
 .api-line { margin-top: 14px; font-size: 0.78rem; color: var(--muted-text); word-break: break-all; }
-.api-line a { color: #8ab4ff; text-decoration: none; }
+.api-line a { color: #1d4ed8; text-decoration: none; }
 .api-line a:hover { text-decoration: underline; }
 
 .bulk-card { margin-top: 20px; }
-.dup-card { margin-bottom: 20px; border-color: rgba(255,193,7,0.45); }
-.dup-group { border-top: 1px solid rgba(255,255,255,0.08); padding: 10px 0; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+.dup-card { margin-bottom: 20px; border-color: rgba(31,111,67,0.45); }
+.dup-group { border-top: 1px solid rgba(15,31,23,0.08); padding: 10px 0; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
 .dup-names { display: flex; flex-wrap: wrap; gap: 6px 16px; }
 .dup-name { font-weight: 600; }
 .dup-name .country { font-size: 0.72rem; color: var(--muted-text); font-weight: 400; }
@@ -108,7 +108,7 @@ textarea { min-height: 80px; resize: vertical; }
 .dup-actions form { margin: 0; }
 .btn.small { margin-top: 0; padding: 6px 12px; font-size: 0.72rem; }
 .btn.ghost { border-color: var(--border-soft); background: transparent; color: var(--muted-text); }
-.link-panel { margin-top: 18px; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 6px; }
+.link-panel { margin-top: 18px; border-top: 1px solid rgba(15,31,23,0.08); padding-top: 6px; }
 .alias { display: inline-flex; align-items: center; gap: 8px; margin: 4px 8px 4px 0; padding: 3px 4px 3px 10px; border-radius: 999px; border: 1px solid var(--border-soft); font-size: 0.82rem; }
 .alias form { margin: 0; }
 .alias button { background: none; border: 0; color: var(--error-color); cursor: pointer; font-size: 0.78rem; }
@@ -126,7 +126,7 @@ textarea { min-height: 80px; resize: vertical; }
 <body>
 <nav class="nav-bar">
     <div class="nav-content">
-        <h3 class="nav-title">📊 Dashboard</h3>
+        <h3 class="nav-title">Scores</h3>
         {% from "_nav.html" import nav_links with context %}
         <ul class="nav-links">{{ nav_links() }}
         </ul>
@@ -134,7 +134,7 @@ textarea { min-height: 80px; resize: vertical; }
 </nav>
 
 <div class="container">
-    <h1>👤 Player Bios</h1>
+    <h1>Player Bios</h1>
     <p class="hint">Spotter data for commentators and on-screen graphics. Players are picked up automatically from the
        score feed; bios you save here are served at <code>/api/v1/player/&lt;name&gt;</code> together with the player's
        tournament win/loss record computed from our own results.</p>
@@ -223,7 +223,7 @@ textarea { min-height: 80px; resize: vertical; }
                 <label for="f-fip_url">FIP profile URL <span class="label-hint">(padelfip.com - fills gaps: season / career record, titles, coaches; fetched when you save)</span></label>
                 <input type="text" name="fip_url" id="f-fip_url" placeholder="https://www.padelfip.com/player/…">
                 <div class="api-line" id="fip-line"></div>
-                <button class="btn" type="submit">💾 Save Player</button>
+                <button class="btn" type="submit">Save Player</button>
             </form>
             <div class="api-line" id="api-line"></div>
             <div id="link-panel" class="link-panel" hidden>
@@ -233,7 +233,7 @@ textarea { min-height: 80px; resize: vertical; }
                     <input type="hidden" name="form_name" value="link_players">
                     <input type="hidden" name="keep_key" id="link-keep">
                     <input type="text" name="duplicate_key" id="link-dup" list="player-keys" placeholder="Link a duplicate entry into this player…">
-                    <button class="btn" type="submit" style="margin-top:0">🔗 Link</button>
+                    <button class="btn" type="submit" style="margin-top:0">Link</button>
                 </form>
             </div>
         </div>
@@ -249,12 +249,12 @@ textarea { min-height: 80px; resize: vertical; }
             <input type="hidden" name="form_name" value="import_csv">
             <input type="file" name="bios_file" accept=".csv,text/csv" required>
             <label class="inline-check"><input type="checkbox" name="overwrite" value="1"> Overwrite existing text</label>
-            <button class="btn" type="submit">⬆ Import CSV</button>
+            <button class="btn" type="submit">Import CSV</button>
         </form>
         <form class="import-row" id="lta-import-form">
             <input type="text" name="url" id="lta-import-url" value="{{ lta_tournament_url }}"
                    placeholder="Or import live from an LTA tournament link: https://competitions.lta.org.uk/tournament/…/players">
-            <button class="btn" type="submit">🎾 Import from LTA tournament</button>
+            <button class="btn" type="submit">Import from LTA tournament</button>
         </form>
         {% if lta_tournament_url %}<p class="hint" style="margin-top:4px">Pre-filled with this event's LTA tournament (from the order-of-play link on Config).</p>{% endif %}
         <div class="api-line" id="lta-import-status"></div>
@@ -264,28 +264,28 @@ textarea { min-height: 80px; resize: vertical; }
                 accepted when exactly one LTA player has that name. Fills WTN, win-loss, titles, recent form, year of birth
                 and county; staff-entered text is kept. Players fetched in the last day are skipped.</span>
             <label class="inline-check"><input type="checkbox" name="force" value="1"> Refetch all</label>
-            <button class="btn" type="submit">🎾 Match feed players to LTA</button>
+            <button class="btn" type="submit">Match feed players to LTA</button>
         </form>
         <div class="api-line" id="lta-feed-import-status"></div>
         <form method="post" action="/players" class="import-row">
             <input type="hidden" name="form_name" value="padel_token">
             <input type="password" name="padel_api_token" id="padel-token" autocomplete="off" style="flex:1 1 320px"
                    placeholder="Padel API token (padelapi.org) - leave blank and save to clear">
-            <button class="btn" type="submit">🔑 Save token</button>
+            <button class="btn" type="submit">Save token</button>
         </form>
         <form class="import-row" id="padel-import-form">
             <span class="hint" style="flex:1">Match every player in the feed to Padel API (FIP / Premier Padel pros: ranking,
                 Elo, titles, record, partner, age, height, side). Requests are paced to your plan's rate limit, so a
                 full run can take a few minutes; players fetched in the last day are skipped.</span>
             <label class="inline-check"><input type="checkbox" name="force" value="1"> Refetch all</label>
-            <button class="btn" type="submit">🌍 Import from Padel API</button>
+            <button class="btn" type="submit">Import from Padel API</button>
         </form>
         <div class="api-line" id="padel-import-status"></div>
         <form class="import-row" id="fip-import-form">
             <span class="hint" style="flex:1">Fill the gaps from the FIP website (padelfip.com): players Padel API doesn't
                 cover (e.g. FIP Beyond), season and career win-loss, titles, latest results and coaches. No token needed.</span>
             <label class="inline-check"><input type="checkbox" name="force" value="1"> Refetch all</label>
-            <button class="btn" type="submit">🏆 Import from FIP website</button>
+            <button class="btn" type="submit">Import from FIP website</button>
         </form>
         <div class="api-line" id="fip-import-status"></div>
     </div>
@@ -305,7 +305,7 @@ textarea { min-height: 80px; resize: vertical; }
                 </div>
                 {% endfor %}
             </div>
-            <button class="btn" type="submit">💾 Save All Full Names</button>
+            <button class="btn" type="submit">Save All Full Names</button>
         </form>
     </div>
 </div>
@@ -392,7 +392,7 @@ async function pollLtaImport(){
     showLtaStatus(s);
     if (s.running) setTimeout(pollLtaImport, 1500);
     else if (s.message && s.message.startsWith('LTA import finished')) {
-        ltaStatusEl.innerHTML = `${esc(s.message)} <a href="/players">Reload to see bios ↻</a>`;
+        ltaStatusEl.innerHTML = `${esc(s.message)} <a href="/players">Reload to see bios </a>`;
     }
 }
 document.getElementById('lta-import-form').addEventListener('submit', async e => {
@@ -416,7 +416,7 @@ async function pollPadelImport(){
     showPadelStatus(s);
     if (s.running) setTimeout(pollPadelImport, 2000);
     else if (s.message && s.message.startsWith('Padel API import finished')) {
-        padelStatusEl.innerHTML = `${esc(s.message)} <a href="/players">Reload to see bios ↻</a>`;
+        padelStatusEl.innerHTML = `${esc(s.message)} <a href="/players">Reload to see bios </a>`;
     }
 }
 document.getElementById('padel-import-form').addEventListener('submit', async e => {
@@ -438,7 +438,7 @@ async function pollLtaFeedImport(){
     showLtaFeedStatus(s);
     if (s.running) setTimeout(pollLtaFeedImport, 1500);
     else if (s.message && s.message.startsWith('LTA lookup finished')) {
-        ltaFeedStatusEl.innerHTML = `${esc(s.message)} <a href="/players">Reload to see bios ↻</a>`;
+        ltaFeedStatusEl.innerHTML = `${esc(s.message)} <a href="/players">Reload to see bios </a>`;
     }
 }
 document.getElementById('lta-feed-import-form').addEventListener('submit', async e => {
@@ -460,7 +460,7 @@ async function pollFipImport(){
     showFipStatus(s);
     if (s.running) setTimeout(pollFipImport, 1500);
     else if (s.message && s.message.startsWith('FIP import finished')) {
-        fipStatusEl.innerHTML = `${esc(s.message)} <a href="/players">Reload to see bios ↻</a>`;
+        fipStatusEl.innerHTML = `${esc(s.message)} <a href="/players">Reload to see bios </a>`;
     }
 }
 document.getElementById('fip-import-form').addEventListener('submit', async e => {

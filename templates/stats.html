@@ -11,7 +11,7 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>📈 Commentary</title>
+<title>Commentary</title>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.min.js"></script>
 <link rel="stylesheet"
@@ -19,21 +19,21 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
 
 <style>
 :root {
-    --text-light: #f5f5f7;
-    --muted-text: #a0a0b0;
-    --test-color: #ffc107;
-    --success-color: #3ddc84;
-    --error-color: #ff4b5c;
-    --border-soft: #333344;
-    --serve-color: #ffd700;
-    --p1-color: #4da3ff;
-    --p2-color: #ff7849;
+    --text-light: #0f1f17;
+    --muted-text: #5a6b61;
+    --test-color: #1f6f43;
+    --success-color: #15803d;
+    --error-color: #c0262d;
+    --border-soft: #dde5df;
+    --serve-color: #7f8f00;
+    --p1-color: #1d5fb4;
+    --p2-color: #c2410c;
 }
 * { box-sizing: border-box; }
 body {
     font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     margin: 0; padding: 32px 16px 48px;
-    background: radial-gradient(circle at top, #202035 0, #0b0b11 55%, #05050a 100%);
+    background: #f4f6f3;
     color: var(--text-light); line-height: 1.5; min-height: 100vh;
 }
 .container { max-width: 1280px; margin: 0 auto; }
@@ -43,8 +43,8 @@ h2 { font-size: 1rem; }
 
 .nav-bar {
     position: sticky; top: 0; z-index: 1000;
-    background: linear-gradient(180deg, rgba(10,10,17,0.98) 0%, rgba(10,10,17,0.95) 50%, rgba(10,10,17,0) 100%);
-    border-bottom: 1px solid rgba(255,255,255,0.08);
+    background: linear-gradient(180deg, rgba(255,255,255,0.98) 0%, rgba(255,255,255,0.95) 50%, rgba(255,255,255,0.9) 100%);
+    border-bottom: 1px solid rgba(15,31,23,0.08);
     margin: -32px -16px 32px -16px; padding: 12px 16px;
 }
 .nav-content { max-width: 1280px; margin: 0 auto; display: flex; align-items: center; gap: 24px; flex-wrap: wrap; }
@@ -55,8 +55,8 @@ h2 { font-size: 1rem; }
     font-size: 0.85rem; font-weight: 500; text-transform: uppercase; letter-spacing: 0.08em;
     text-decoration: none; color: var(--muted-text); border: 1px solid transparent; transition: all 0.15s ease;
 }
-.nav-links a:hover { color: var(--text-light); background: rgba(255,255,255,0.08); border-color: rgba(255,255,255,0.15); }
-.nav-links a.active { color: var(--test-color); background: rgba(255,193,7,0.16); border-color: rgba(255,193,7,0.5); }
+.nav-links a:hover { color: var(--text-light); background: rgba(15,31,23,0.08); border-color: rgba(15,31,23,0.15); }
+.nav-links a.active { color: var(--test-color); background: rgba(31,111,67,0.16); border-color: rgba(31,111,67,0.5); }
 
 .page-head { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
 .hint { font-size: 0.84rem; color: var(--muted-text); }
@@ -67,17 +67,17 @@ h2 { font-size: 1rem; }
 .court-tab {
     padding: 6px 14px; border-radius: 999px; font-size: 0.82rem; font-weight: 600;
     letter-spacing: 0.06em; text-transform: uppercase; text-decoration: none;
-    color: var(--muted-text); border: 1px solid var(--border-soft); background: rgba(12,12,20,0.86);
+    color: var(--muted-text); border: 1px solid var(--border-soft); background: rgba(255,255,255,0.9);
 }
-.court-tab:hover { color: var(--text-light); border-color: rgba(255,255,255,0.3); }
-.court-tab.active { color: var(--test-color); border-color: rgba(255,193,7,0.6); background: rgba(255,193,7,0.14); }
+.court-tab:hover { color: var(--text-light); border-color: rgba(15,31,23,0.3); }
+.court-tab.active { color: var(--test-color); border-color: rgba(31,111,67,0.6); background: rgba(31,111,67,0.14); }
 
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr)); gap: 20px; }
 .cards.focused { grid-template-columns: minmax(0, 760px); justify-content: center; }
 
 .card {
-    background: rgba(12,12,20,0.86); border: 1px solid var(--border-soft); border-radius: 12px;
-    padding: 20px; box-shadow: 0 10px 30px rgba(0,0,0,0.35);
+    background: rgba(255,255,255,0.9); border: 1px solid var(--border-soft); border-radius: 12px;
+    padding: 20px; box-shadow: 0 10px 30px rgba(15,31,23,0.0875);
 }
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 4px; flex-wrap: wrap; }
 .card-head h2 { margin: 0; color: var(--test-color); }
@@ -90,18 +90,18 @@ h2 { font-size: 1rem; }
     padding: 2px 10px; border-radius: 999px; border: 1px solid var(--border-soft); color: var(--muted-text);
     white-space: nowrap;
 }
-.status-badge.live { color: var(--success-color); border-color: rgba(61,220,132,0.6); background: rgba(61,220,132,0.12); }
-.status-badge.upcoming { color: var(--test-color); border-color: rgba(255,193,7,0.5); background: rgba(255,193,7,0.1); }
+.status-badge.live { color: var(--success-color); border-color: rgba(22,163,74,0.6); background: rgba(22,163,74,0.12); }
+.status-badge.upcoming { color: var(--test-color); border-color: rgba(31,111,67,0.5); background: rgba(31,111,67,0.1); }
 .sport-badge {
     font-size: 0.68rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase;
-    padding: 2px 10px; border-radius: 999px; color: #c8b3ff;
+    padding: 2px 10px; border-radius: 999px; color: #6d28d9;
     border: 1px solid rgba(160,120,255,0.5); background: rgba(160,120,255,0.1); white-space: nowrap;
 }
 
 .match-name { font-size: 0.8rem; color: var(--muted-text); margin-bottom: 12px; min-height: 1.2em; }
 
 .score-table { width: 100%; border-collapse: collapse; }
-.score-table td { padding: 8px 6px; border-top: 1px solid rgba(255,255,255,0.07); vertical-align: middle; }
+.score-table td { padding: 8px 6px; border-top: 1px solid rgba(15,31,23,0.07); vertical-align: middle; }
 .player-cell { width: 100%; max-width: 0; } /* lets long names ellipsis instead of widening the table */
 .player-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .serve-dot { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 8px; background: transparent; }
@@ -112,10 +112,10 @@ h2 { font-size: 1rem; }
 
 .set-cell {
     display: inline-block; min-width: 30px; padding: 3px 4px; margin: 0 2px; text-align: center;
-    font-size: 0.92rem; font-weight: 600; color: #dddddd; border-radius: 6px;
-    background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.16);
+    font-size: 0.92rem; font-weight: 600; color: #334155; border-radius: 6px;
+    background: rgba(15,31,23,0.07); border: 1px solid rgba(15,31,23,0.16);
 }
-.set-cell.won { background: rgba(61,220,132,0.28); border-color: rgba(61,220,132,0.8); color: #fff; }
+.set-cell.won { background: rgba(22,163,74,0.28); border-color: rgba(22,163,74,0.8); color: #0f1f17; }
 .set-cell sup { font-size: 0.62em; margin-left: 1px; color: var(--muted-text); }
 .sets-cell { text-align: right; white-space: nowrap; }
 
@@ -136,21 +136,21 @@ h2 { font-size: 1rem; }
 .predict-pcts .p2 { color: var(--p2-color); }
 .predict-bar {
     height: 10px; border-radius: 999px; overflow: hidden; display: flex;
-    background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.12);
+    background: rgba(15,31,23,0.08); border: 1px solid rgba(15,31,23,0.12);
 }
 .predict-bar .fill-p1 { background: linear-gradient(90deg, #2d6fd1, var(--p1-color)); transition: width 0.6s ease; }
-.predict-bar .fill-p2 { background: linear-gradient(90deg, var(--p2-color), #d14a2d); flex: 1; transition: width 0.6s ease; }
+.predict-bar .fill-p2 { background: linear-gradient(90deg, var(--p2-color), #c2410c); flex: 1; transition: width 0.6s ease; }
 
 /* Derived stats */
-.stats-block { margin-top: 14px; border-top: 1px solid rgba(255,255,255,0.07); padding-top: 10px; }
+.stats-block { margin-top: 14px; border-top: 1px solid rgba(15,31,23,0.07); padding-top: 10px; }
 .stats-row { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: center; padding: 3px 0; font-size: 0.88rem; }
 .stats-row .v1 { text-align: right; font-weight: 700; color: var(--p1-color); font-variant-numeric: tabular-nums; }
 .stats-row .v2 { text-align: left; font-weight: 700; color: var(--p2-color); font-variant-numeric: tabular-nums; }
 .stats-row .label { font-size: 0.68rem; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted-text); text-align: center; min-width: 110px; }
-.stats-row .lead { color: #fff; }
+.stats-row .lead { color: #0f1f17; }
 
 .extra-line {
-    margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.07);
+    margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(15,31,23,0.07);
     font-size: 0.8rem; color: var(--muted-text);
 }
 .extra-line strong { color: var(--text-light); font-weight: 600; }
@@ -158,13 +158,13 @@ h2 { font-size: 1rem; }
     font-size: 0.66rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase;
     color: var(--muted-text); display: block; margin-bottom: 2px;
 }
-.lta-links a { color: #8ab4ff; text-decoration: none; margin-right: 10px; white-space: nowrap; display: inline-block; }
+.lta-links a { color: #1d4ed8; text-decoration: none; margin-right: 10px; white-space: nowrap; display: inline-block; }
 .lta-links a:hover { text-decoration: underline; }
 .player-bio { padding: 4px 0; font-size: 0.84rem; color: var(--text-light); }
 .player-bio strong { font-weight: 700; }
 .bio-muted { color: var(--muted-text); }
 .bio-notes { font-size: 0.8rem; color: var(--muted-text); font-style: italic; margin-top: 2px; }
-.player-bio a { color: #8ab4ff; text-decoration: none; }
+.player-bio a { color: #1d4ed8; text-decoration: none; }
 .player-bio a:hover { text-decoration: underline; }
 
 .empty-card { color: var(--muted-text); font-size: 0.9rem; padding: 12px 0; }
@@ -172,7 +172,7 @@ h2 { font-size: 1rem; }
 .disclaimer { margin-top: 6px; font-size: 0.7rem; color: var(--muted-text); text-align: center; opacity: 0.8; }
 
 /* Progression charts */
-.chart-block { margin-top: 14px; border-top: 1px solid rgba(255,255,255,0.07); padding-top: 10px; }
+.chart-block { margin-top: 14px; border-top: 1px solid rgba(15,31,23,0.07); padding-top: 10px; }
 .chart-title {
     font-size: 0.66rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase;
     color: var(--muted-text); margin-bottom: 4px; display: flex; justify-content: space-between; align-items: baseline;
@@ -183,15 +183,15 @@ h2 { font-size: 1rem; }
 .chart-note { font-size: 0.78rem; color: var(--muted-text); padding: 6px 0; }
 .chart-tooltip {
     position: fixed; z-index: 2000; pointer-events: none; display: none;
-    background: rgba(8,8,14,0.96); border: 1px solid var(--border-soft); border-radius: 8px;
-    padding: 8px 10px; font-size: 0.76rem; color: var(--text-light); box-shadow: 0 8px 20px rgba(0,0,0,0.5);
+    background: rgba(255,255,255,0.96); border: 1px solid var(--border-soft); border-radius: 8px;
+    padding: 8px 10px; font-size: 0.76rem; color: var(--text-light); box-shadow: 0 8px 20px rgba(15,31,23,0.12);
     max-width: 240px;
 }
 .chart-tooltip .tt-time { color: var(--muted-text); }
 details.data-table { margin-top: 8px; }
 details.data-table summary { cursor: pointer; font-size: 0.72rem; color: var(--muted-text); text-transform: uppercase; letter-spacing: 0.1em; }
 details.data-table table { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 0.76rem; }
-details.data-table th, details.data-table td { padding: 3px 8px; text-align: left; border-top: 1px solid rgba(255,255,255,0.07); color: var(--muted-text); }
+details.data-table th, details.data-table td { padding: 3px 8px; text-align: left; border-top: 1px solid rgba(15,31,23,0.07); color: var(--muted-text); }
 details.data-table th { color: var(--text-light); font-weight: 600; }
 
 /* ====================================================================
@@ -201,9 +201,9 @@ details.data-table th { color: var(--text-light); font-weight: 600; }
 .layout-toggle {
     margin-left: auto; padding: 4px 12px; border-radius: 999px; cursor: pointer;
     font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
-    color: var(--muted-text); background: rgba(12,12,20,0.86); border: 1px solid var(--border-soft);
+    color: var(--muted-text); background: rgba(255,255,255,0.9); border: 1px solid var(--border-soft);
 }
-.layout-toggle:hover { color: var(--text-light); border-color: rgba(255,255,255,0.3); }
+.layout-toggle:hover { color: var(--text-light); border-color: rgba(15,31,23,0.3); }
 
 body.screen-mode { padding: 0; overflow: hidden; height: 100vh; }
 body.screen-mode .nav-bar,
@@ -224,7 +224,7 @@ body.screen-mode .dash { height: 100%; }
 .dash-head .match-name { margin: 0; font-size: 0.95rem; }
 .court-select {
     margin-left: auto; padding: 4px 10px; border-radius: 999px; font-size: 0.78rem; font-weight: 600;
-    color: var(--text-light); background: rgba(12,12,20,0.86); border: 1px solid var(--border-soft);
+    color: var(--text-light); background: rgba(255,255,255,0.9); border: 1px solid var(--border-soft);
 }
 .dash-head .layout-toggle { margin-left: 0; }
 .dash-meta { font-size: 0.78rem; color: var(--muted-text); white-space: nowrap; }
@@ -244,7 +244,7 @@ body.screen-mode details.data-table { display: none; }
 .clock-card { display: grid; grid-template-columns: 1.3fr 1fr 1fr 1fr; gap: 10px; align-items: stretch; }
 .clock-main { display: flex; flex-direction: column; justify-content: center; }
 .clock-big { font-size: 2.2rem; font-weight: 900; font-variant-numeric: tabular-nums; letter-spacing: 0.02em; color: var(--text-light); line-height: 1.1; }
-.clock-tile { background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 8px 10px; }
+.clock-tile { background: rgba(15,31,23,0.04); border: 1px solid rgba(15,31,23,0.08); border-radius: 10px; padding: 8px 10px; }
 .clock-tile .v { font-size: 1.3rem; font-weight: 800; font-variant-numeric: tabular-nums; }
 .clock-lbl { font-size: 0.64rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted-text); }
 .clock-foot { grid-column: 1 / -1; font-size: 0.78rem; color: var(--muted-text); }
@@ -260,9 +260,9 @@ body.screen-mode details.data-table { display: none; }
 .tape-names { display: grid; grid-template-columns: minmax(0, 1fr) 150px minmax(0, 1fr); gap: 10px; font-weight: 700; font-size: 0.92rem; margin-bottom: 6px; }
 .tape-names span:first-child { text-align: right; }
 .tt-periods { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
-.tt-period { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12); color: var(--muted-text);
+.tt-period { background: rgba(15,31,23,0.05); border: 1px solid rgba(15,31,23,0.12); color: var(--muted-text);
     border-radius: 999px; padding: 3px 12px; font-size: 0.75rem; font-weight: 700; cursor: pointer; }
-.tt-period.active { background: rgba(255,255,255,0.16); color: #fff; }
+.tt-period.active { background: rgba(15,31,23,0.16); color: #0f1f17; }
 .tape-names .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin: 0 6px; vertical-align: 0; }
 .tape-row { display: grid; grid-template-columns: minmax(0, 1fr) 150px minmax(0, 1fr); gap: 10px; align-items: center; padding: 3px 0; }
 .tape-label { text-align: center; font-size: 0.66rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted-text); }
@@ -270,20 +270,20 @@ body.screen-mode details.data-table { display: none; }
 .tape-side.s1 { flex-direction: row-reverse; }
 .tape-val { font-weight: 700; font-size: 0.9rem; font-variant-numeric: tabular-nums; white-space: nowrap; min-width: 64px; }
 .tape-side.s1 .tape-val { text-align: right; }
-.tape-val.lead { color: #fff; }
+.tape-val.lead { color: #0f1f17; }
 .tape-val:not(.lead) { color: var(--muted-text); }
 .tape-track { flex: 1; height: 8px; display: flex; }
 .tape-side.s1 .tape-track { justify-content: flex-end; }
 .tape-bar { height: 100%; min-width: 2px; }
-.tape-side.s1 .tape-bar { background: #3b8ae0; border-radius: 4px 0 0 4px; }
-.tape-side.s2 .tape-bar { background: #e06a35; border-radius: 0 4px 4px 0; }
+.tape-side.s1 .tape-bar { background: #1d5fb4; border-radius: 4px 0 0 4px; }
+.tape-side.s2 .tape-bar { background: #c2410c; border-radius: 0 4px 4px 0; }
 
 /* Player panels: one column per side, partners stacked */
 .player-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; min-height: 0; }
 body.screen-mode .player-grid { flex: 1; grid-template-rows: minmax(0, 1fr); }
 .player-col { display: flex; flex-direction: column; gap: 14px; min-height: 0; }
 .ppanel {
-    background: rgba(12,12,20,0.86); border: 1px solid var(--border-soft); border-radius: 12px;
+    background: rgba(255,255,255,0.9); border: 1px solid var(--border-soft); border-radius: 12px;
     padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; min-width: 0;
     border-top: 3px solid var(--side-color);
 }
@@ -298,18 +298,18 @@ body.screen-mode .wl-line .val { font-size: 0.74rem; }
 .ppanel-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .ppanel-name { font-weight: 800; font-size: 1.08rem; }
 .ppanel-sub { font-size: 0.78rem; color: var(--muted-text); }
-.ppanel-sub a { color: #8ab4ff; text-decoration: none; }
+.ppanel-sub a { color: #1d4ed8; text-decoration: none; }
 .ppanel-row { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; }
 .chip {
     display: inline-flex; gap: 5px; align-items: baseline; padding: 2px 8px; border-radius: 6px;
-    font-size: 0.74rem; color: var(--muted-text); background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12);
+    font-size: 0.74rem; color: var(--muted-text); background: rgba(15,31,23,0.06); border: 1px solid rgba(15,31,23,0.12);
 }
 .chip strong { color: var(--text-light); font-size: 0.86rem; font-variant-numeric: tabular-nums; }
 .wl-line { display: grid; grid-template-columns: 58px 1fr 104px; gap: 8px; align-items: center; font-size: 0.78rem; }
 .wl-line .lbl { color: var(--muted-text); font-size: 0.68rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
 .wl-line .val { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
-.wl-track { height: 8px; border-radius: 4px; background: rgba(255,75,92,0.35); display: flex; overflow: hidden; }
-.wl-track span { background: var(--success-color); border-right: 2px solid #12121c; }
+.wl-track { height: 8px; border-radius: 4px; background: rgba(220,38,38,0.35); display: flex; overflow: hidden; }
+.wl-track span { background: var(--success-color); border-right: 2px solid #ffffff; }
 .form-dots { display: inline-flex; gap: 4px; align-items: center; }
 .form-dot {
     width: 20px; height: 20px; border-radius: 50%; font-size: 0.66rem; font-weight: 800;
@@ -366,24 +366,24 @@ body.screen-mode .players-view .ppanel-stats { gap: 0.5em; }
 .player-col.fit-measure .talking-wrap { overflow: visible !important; }
 body.screen-mode .talking-wrap {
     min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 10px;
-    scrollbar-width: thin; scrollbar-color: rgba(255,193,7,0.55) rgba(255,255,255,0.06);
+    scrollbar-width: thin; scrollbar-color: rgba(31,111,67,0.55) rgba(15,31,23,0.06);
 }
 .talking-wrap::-webkit-scrollbar { width: 8px; }
-.talking-wrap::-webkit-scrollbar-track { background: rgba(255,255,255,0.06); border-radius: 4px; }
-.talking-wrap::-webkit-scrollbar-thumb { background: rgba(255,193,7,0.55); border-radius: 4px; }
-.talking-wrap:focus-visible { outline: 2px solid rgba(255,193,7,0.6); outline-offset: 4px; border-radius: 6px; }
+.talking-wrap::-webkit-scrollbar-track { background: rgba(15,31,23,0.06); border-radius: 4px; }
+.talking-wrap::-webkit-scrollbar-thumb { background: rgba(31,111,67,0.55); border-radius: 4px; }
+.talking-wrap:focus-visible { outline: 2px solid rgba(31,111,67,0.6); outline-offset: 4px; border-radius: 6px; }
 
 .view-tabs { display: inline-flex; border: 1px solid var(--border-soft); border-radius: 999px; overflow: hidden; margin-left: auto; }
 .view-tab {
-    padding: 6px 16px; cursor: pointer; border: 0; background: rgba(12,12,20,0.86);
+    padding: 6px 16px; cursor: pointer; border: 0; background: rgba(255,255,255,0.9);
     font-size: 0.8rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted-text);
 }
 .view-tab + .view-tab { border-left: 1px solid var(--border-soft); }
 .view-tab:hover { color: var(--text-light); }
-.view-tab.active { color: var(--test-color); background: rgba(255,193,7,0.16); }
+.view-tab.active { color: var(--test-color); background: rgba(31,111,67,0.16); }
 .dash-head .court-select { margin-left: 0; }
 .ppanel-empty { font-size: 0.84rem; color: var(--muted-text); }
-.ppanel-empty a { color: #8ab4ff; }
+.ppanel-empty a { color: #1d4ed8; }
 
 @media (max-width: 700px){
     .player-grid { grid-template-columns: 1fr; }
@@ -396,7 +396,7 @@ body.screen-mode .talking-wrap {
 }
 
 /* Manual scoring tab */
-.status-badge.manual { color: #ffd166; border-color: rgba(255,209,102,0.6); background: rgba(255,209,102,0.12); margin-left: 6px; }
+.status-badge.manual { color: #a16207; border-color: rgba(255,209,102,0.6); background: rgba(255,209,102,0.12); margin-left: 6px; }
 .score-view { display: flex; flex-direction: column; gap: 14px; max-width: 1400px; width: 100%; margin: 0 auto; }
 body.screen-mode .score-view { flex: 1; min-height: 0; overflow-y: auto; }
 .score-view .score-card .player-name { font-size: 1.5rem; }
@@ -406,11 +406,11 @@ body.screen-mode .score-view { flex: 1; min-height: 0; overflow-y: auto; }
 .point-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
 .point-btn {
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
-    min-height: 200px; padding: 16px; border-radius: 16px; cursor: pointer; color: #fff;
+    min-height: 200px; padding: 16px; border-radius: 16px; cursor: pointer; color: #0f1f17;
     border: 2px solid transparent; font-family: inherit; touch-action: manipulation; user-select: none;
 }
-.point-btn.s1 { background: rgba(59,138,224,0.22); border-color: rgba(59,138,224,0.8); }
-.point-btn.s2 { background: rgba(224,106,53,0.22); border-color: rgba(224,106,53,0.8); }
+.point-btn.s1 { background: rgba(29,95,180,0.22); border-color: rgba(29,95,180,0.8); }
+.point-btn.s2 { background: rgba(194,65,12,0.22); border-color: rgba(194,65,12,0.8); }
 .point-btn:hover:not(:disabled) { filter: brightness(1.2); }
 .point-btn:active:not(:disabled) { transform: scale(0.98); }
 .point-btn:disabled { opacity: 0.4; cursor: default; }
@@ -422,66 +422,66 @@ body.screen-mode .score-view { flex: 1; min-height: 0; overflow-y: auto; }
 .tool-group { display: inline-flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .score-view .btn {
     padding: 10px 18px; border-radius: 10px; cursor: pointer; font-size: 0.85rem; font-weight: 700;
-    letter-spacing: 0.06em; text-transform: uppercase; border: 1px solid rgba(255,193,7,0.7);
-    background: rgba(255,193,7,0.16); color: var(--test-color);
+    letter-spacing: 0.06em; text-transform: uppercase; border: 1px solid rgba(31,111,67,0.7);
+    background: rgba(31,111,67,0.16); color: var(--test-color);
 }
 .score-view .btn:disabled { opacity: 0.4; cursor: default; }
 .score-view .btn.big { font-size: 1rem; padding: 14px 24px; }
 .score-view .btn.small { padding: 6px 12px; font-size: 0.78rem; text-transform: none; }
-.score-view .btn.small.on { background: rgba(255,215,0,0.3); color: #fff; }
-.score-view .btn.danger { margin-left: auto; border-color: rgba(255,75,92,0.6); background: rgba(255,75,92,0.12); color: var(--error-color); }
-.score-view .btn.danger.armed { background: rgba(255,75,92,0.4); color: #fff; }
+.score-view .btn.small.on { background: rgba(202,170,0,0.3); color: #0f1f17; }
+.score-view .btn.danger { margin-left: auto; border-color: rgba(220,38,38,0.6); background: rgba(220,38,38,0.12); color: var(--error-color); }
+.score-view .btn.danger.armed { background: rgba(220,38,38,0.4); color: #0f1f17; }
 .manual-start h3 { margin-bottom: 6px; }
 .manual-start-actions { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 14px; }
 .rules-grid { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-end; margin-top: 10px; }
 .rules-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted-text); }
 .rules-grid label.inline-check { flex-direction: row; align-items: center; text-transform: none; letter-spacing: 0; font-size: 0.9rem; color: var(--text-light); }
-.rules-grid select { padding: 8px 10px; border-radius: 8px; background: rgba(0,0,0,0.35); color: var(--text-light); border: 1px solid var(--border-soft); font-size: 0.9rem; }
+.rules-grid select { padding: 8px 10px; border-radius: 8px; background: rgba(15,31,23,0.04); color: var(--text-light); border: 1px solid var(--border-soft); font-size: 0.9rem; }
 .manual-more summary { cursor: pointer; font-weight: 700; font-size: 0.85rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted-text); }
 .manual-more[open] summary { margin-bottom: 12px; }
 .manual-more .btn.small { margin-top: 12px; }
 .games-adjust { display: inline-flex; align-items: center; gap: 6px; margin-right: 16px; }
 .games-adjust .btn.small { margin-top: 0 !important; }
 .notice { padding: 10px 14px; border-radius: 8px; font-size: 0.9rem; }
-.notice.feed-ahead { background: rgba(77,163,255,0.12); border: 1px solid rgba(77,163,255,0.5); color: var(--text-light); }
+.notice.feed-ahead { background: rgba(37,99,235,0.12); border: 1px solid rgba(37,99,235,0.5); color: var(--text-light); }
 .notice.feed-ahead .btn.small { margin-left: 8px; }
-.notice.error { background: rgba(255,75,92,0.14); border: 1px solid rgba(255,75,92,0.5); color: var(--error-color); }
+.notice.error { background: rgba(220,38,38,0.14); border: 1px solid rgba(220,38,38,0.5); color: var(--error-color); }
 @media (max-width: 700px){
     .point-btn { min-height: 150px; }
     .point-name { font-size: 1.2rem; }
     .score-view .btn.danger { margin-left: 0; }
 }
 
-/* 🔍 Search tab */
+/* Search tab */
 .search-host { min-height: 0; }
 body.screen-mode .search-host { flex: 1; min-height: 0; overflow-y: auto; }
 .search-page { display: block; }
 .search-panel { display: flex; flex-direction: column; gap: 14px; }
 .search-bar input {
     width: 100%; padding: 14px 16px; border-radius: 10px; font-size: 1.15rem;
-    background: rgba(0,0,0,0.35); color: var(--text-light); border: 1px solid var(--border-soft);
+    background: rgba(15,31,23,0.04); color: var(--text-light); border: 1px solid var(--border-soft);
 }
 .search-players { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .search-players:empty { display: none; }
 .search-chip {
     padding: 6px 12px; border-radius: 999px; cursor: pointer; font-size: 0.85rem; font-weight: 600;
-    color: var(--text-light); background: rgba(255,255,255,0.05); border: 1px solid var(--border-soft);
+    color: var(--text-light); background: rgba(15,31,23,0.05); border: 1px solid var(--border-soft);
 }
 .search-chip span { color: var(--muted-text); font-weight: 400; margin-left: 4px; }
-.search-chip.active { border-color: rgba(255,193,7,0.7); background: rgba(255,193,7,0.16); color: var(--test-color); }
+.search-chip.active { border-color: rgba(31,111,67,0.7); background: rgba(31,111,67,0.16); color: var(--test-color); }
 .search-empty { padding: 10px 4px; }
 .search-detail .talking { font-size: 1rem; }
 .search-row {
     display: grid; grid-template-columns: 150px 210px minmax(0, 1fr) 170px; gap: 12px; align-items: center;
-    padding: 10px 0; border-top: 1px solid rgba(255,255,255,0.07); font-size: 0.95rem;
+    padding: 10px 0; border-top: 1px solid rgba(15,31,23,0.07); font-size: 0.95rem;
 }
 .search-row.done { opacity: 0.8; }
-.search-row.live { background: rgba(61,220,132,0.06); }
+.search-row.live { background: rgba(22,163,74,0.06); }
 .search-when { display: flex; flex-direction: column; gap: 4px; font-variant-numeric: tabular-nums; }
 .search-when .status-badge { align-self: flex-start; }
 .search-court a { color: var(--test-color); text-decoration: none; font-weight: 700; }
 .search-court .hint { font-size: 0.75rem; }
-.search-me { color: #fff; background: rgba(255,193,7,0.18); padding: 0 4px; border-radius: 4px; }
+.search-me { color: #0f1f17; background: rgba(31,111,67,0.18); padding: 0 4px; border-radius: 4px; }
 .search-score { text-align: right; font-weight: 800; font-variant-numeric: tabular-nums; }
 .search-res { display: inline-block; min-width: 24px; text-align: center; border-radius: 6px; padding: 1px 6px; font-size: 0.8rem; margin-left: 6px; color: #0b0b11; }
 .search-res.W { background: var(--success-color); }
@@ -496,7 +496,7 @@ body.screen-mode .search-host { flex: 1; min-height: 0; overflow-y: auto; }
 <body>
 <nav class="nav-bar">
     <div class="nav-content">
-        <h3 class="nav-title">📊 Dashboard</h3>
+        <h3 class="nav-title">Scores</h3>
         {% from "_nav.html" import nav_links with context %}
         <ul class="nav-links">{{ nav_links() }}
         </ul>
@@ -505,7 +505,7 @@ body.screen-mode .search-host { flex: 1; min-height: 0; overflow-y: auto; }
 
 <div class="container">
     <div class="page-head">
-        <h1>📈 Commentary</h1>
+        <h1>Commentary</h1>
         <span class="hint"><span id="conn-dot" class="conn-dot"></span><span id="conn-text">Connecting…</span></span>
     </div>
     <p class="hint">Live scores with win predictor, derived match statistics, serve indicator and LTA player lookup. Updates automatically.</p>
@@ -773,7 +773,7 @@ function badgeHTML(m){
     const cls = bucket === 'LIVE' ? ' live' : bucket === 'UPCOMING' ? ' upcoming' : '';
     const label = bucket === 'UPCOMING' && m.schedtime ? m.schedtime : (m.matchstatus || bucket);
     return `<span class="status-badge${cls}">${esc(label)}</span>`
-        + (m.manual ? '<span class="status-badge manual" title="Score entered by a commentator, not the feed">✍️ Manual</span>' : '');
+        + (m.manual ? '<span class="status-badge manual" title="Score entered by a commentator, not the feed">Manual</span>' : '');
 }
 
 function predictorHTML(m){
@@ -933,7 +933,7 @@ function updateClock(){
     const cur = pickCurrent(matchesForCourt(FOCUS_COURT));
     const finished = cur && statusBucket(cur) === 'COMPLETED';
     const now = finished ? info.lastPoint : Date.now() / 1000;
-    set('clk-match', fmtElapsed(now - info.start) + (finished ? ' ✔' : ''));
+    set('clk-match', fmtElapsed(now - info.start) + (finished ? ' ' : ''));
     set('clk-point', fmtElapsed(now - info.lastPoint));
     set('clk-game', info.lastGame ? fmtElapsed(now - info.lastGame) : `${fmtElapsed(now - info.start)} (1st game)`);
     set('clk-set-lbl', info.lastSet ? 'Since last set' : 'Set 1 running');
@@ -1206,7 +1206,7 @@ function playerInfoHTML(m){
         return `<div class="player-bio">
             <strong>${esc(d.name || p.name)}</strong>${d.country ? ` <span class="bio-muted">${esc(d.country)}</span>` : ''}
             ${bits.length ? `<span class="bio-muted"> — ${bits.join(' · ')}</span>` : ''}
-            ${d.notes ? `<div class="bio-notes">📝 ${esc(d.notes)}</div>` : ''}
+            ${d.notes ? `<div class="bio-notes">${esc(d.notes)}</div>` : ''}
         </div>`;
     }).join('');
 
@@ -1599,7 +1599,7 @@ function playerPanelHTML(p, who, m){
         </div>
         ${points.length || notes ? `<div class="talking-wrap" data-key="${esc(p.key)}" tabindex="0">
             ${points.length ? `<ul class="talking">${points.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
-            ${notes ? `<div class="staff-notes">📝 ${esc(notes)}</div>` : ''}
+            ${notes ? `<div class="staff-notes">${esc(notes)}</div>` : ''}
         </div>` : ''}
     </div>`;
 }
@@ -1764,22 +1764,22 @@ function manualScoreHTML(m, live){
         <span class="point-name">${esc(name)}</span>
         ${server === who && !done ? '<span class="point-serve">● serving</span>' : ''}
     </button>`;
-    const phase = done ? `🏆 ${esc(st.winner === 1 ? n1 : n2)} win`
+    const phase = done ? `${esc(st.winner === 1 ? n1 : n2)} win`
         : st.in_match_tiebreak ? 'Match tiebreak' : st.in_tiebreak ? 'Tiebreak' : 'Game in progress';
 
     return `<div class="score-view">${err}${scoreboard}
-        ${st.feed_newer ? `<div class="notice feed-ahead">📡 TennisTicker has updated the score since your last point, so the feed's score is on air.
+        ${st.feed_newer ? `<div class="notice feed-ahead">TennisTicker has updated the score since your last point, so the feed's score is on air.
             Your next point carries on from it. <button type="button" class="btn small" data-manual="resync">Sync to feed now</button></div>` : ''}
         <div class="manual-phase">${phase} · <span class="hint">keys: 1/← and 2/→ for points, U or Backspace to undo ·
             <a href="/score?match=${encodeURIComponent(m.matchid)}" target="_blank">full courtside scoring (serves, faults, stats) ↗</a></span></div>
         <div class="point-row">${sideBtn(1, n1)}${sideBtn(2, n2)}</div>
         <div class="manual-tools">
-            <button type="button" class="btn" data-manual="undo"${st.can_undo ? '' : ' disabled'}>↶ Undo</button>
+            <button type="button" class="btn" data-manual="undo"${st.can_undo ? '' : ' disabled'}>Undo</button>
             <span class="tool-group"><span class="mini-label">Serving</span>
                 <button type="button" class="btn small${server === 1 ? ' on' : ''}" data-manual="server" data-side="1">${esc(n1)}</button>
                 <button type="button" class="btn small${server === 2 ? ' on' : ''}" data-manual="server" data-side="2">${esc(n2)}</button>
             </span>
-            <button type="button" class="btn danger${stopArmed ? ' armed' : ''}" data-manual="stop">${stopArmed ? 'Tap again to hand back to feed' : '⏹ Return to feed'}</button>
+            <button type="button" class="btn danger${stopArmed ? ' armed' : ''}" data-manual="stop">${stopArmed ? 'Tap again to hand back to feed' : 'Return to feed'}</button>
         </div>
         <details class="card manual-more"${manualMoreOpen ? ' open' : ''}>
             <summary>Corrections &amp; match format</summary>
@@ -1839,7 +1839,7 @@ document.addEventListener('keydown', e => {
 });
 
 // ====================================================================
-// 🔍 Search tab: any player's matches and scores (all courts, all days),
+// Search tab: any player's matches and scores (all courts, all days),
 // with their this-event stats and talking points. The panel is one persistent
 // element moved into each re-render, so typing isn't interrupted by live updates.
 // ====================================================================
@@ -2001,14 +2001,14 @@ function focusDashboardHTML(court, mode){
     const current = pickCurrent(ms);
     const tabs = `<select class="court-select" aria-label="Court"><option value="">All courts</option>${allCourts().map(c =>
         `<option value="${esc(c)}"${c === court ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select>`;
-    const toggle = `<button type="button" class="layout-toggle" data-layout="${mode === 'screen' ? 'mobile' : 'screen'}">${mode === 'screen' ? '📱 Mobile view' : '🖥 Screen view'}</button>`;
+    const toggle = `<button type="button" class="layout-toggle" data-layout="${mode === 'screen' ? 'mobile' : 'screen'}">${mode === 'screen' ? 'Mobile view' : 'Screen view'}</button>`;
     const meta = `<span class="dash-meta"><span id="dash-conn-dot" class="conn-dot${connOk ? ' online' : ''}"></span><span id="dash-conn">${connOk ? 'Live' : 'Disconnected'}</span> · <span id="dash-updated">${esc(lastUpdatedText)}</span></span>`;
 
     if (!current){
         const searching = activeTab() === 'search';
-        return `<div class="dash"><div class="dash-head"><h2>🎾 ${esc(court)}</h2>${meta}
-            <div class="view-tabs"><button type="button" class="view-tab${searching ? '' : ' active'}" data-tab="match">📊 Court</button>
-            <button type="button" class="view-tab${searching ? ' active' : ''}" data-tab="search">🔍 Search</button></div>${tabs}${toggle}</div>
+        return `<div class="dash"><div class="dash-head"><h2>${esc(court)}</h2>${meta}
+            <div class="view-tabs"><button type="button" class="view-tab${searching ? '' : ' active'}" data-tab="match">Court</button>
+            <button type="button" class="view-tab${searching ? ' active' : ''}" data-tab="search">Search</button></div>${tabs}${toggle}</div>
             ${searching ? '<div class="search-host" id="search-host"></div>'
                         : '<div class="card"><div class="empty-card">No match data for this court yet.</div></div>'}</div>`;
     }
@@ -2023,10 +2023,10 @@ function focusDashboardHTML(court, mode){
 
     const tab = activeTab();
     const tabSwitch = `<div class="view-tabs" role="tablist">
-        <button type="button" role="tab" class="view-tab${tab === 'match' ? ' active' : ''}" data-tab="match" aria-selected="${tab === 'match'}">📊 Match stats</button>
-        <button type="button" role="tab" class="view-tab${tab === 'players' ? ' active' : ''}" data-tab="players" aria-selected="${tab === 'players'}">👤 Player info</button>
-        <button type="button" role="tab" class="view-tab${tab === 'score' ? ' active' : ''}" data-tab="score" aria-selected="${tab === 'score'}">✍️ Score</button>
-        <button type="button" role="tab" class="view-tab${tab === 'search' ? ' active' : ''}" data-tab="search" aria-selected="${tab === 'search'}">🔍 Search</button>
+        <button type="button" role="tab" class="view-tab${tab === 'match' ? ' active' : ''}" data-tab="match" aria-selected="${tab === 'match'}">Match stats</button>
+        <button type="button" role="tab" class="view-tab${tab === 'players' ? ' active' : ''}" data-tab="players" aria-selected="${tab === 'players'}">Player info</button>
+        <button type="button" role="tab" class="view-tab${tab === 'score' ? ' active' : ''}" data-tab="score" aria-selected="${tab === 'score'}">Score</button>
+        <button type="button" role="tab" class="view-tab${tab === 'search' ? ' active' : ''}" data-tab="search" aria-selected="${tab === 'search'}">Search</button>
     </div>`;
     const panels = who => sidePlayers(current, who).map(p => playerPanelHTML(p, who, current)).join('');
 
@@ -2061,8 +2061,8 @@ function focusDashboardHTML(court, mode){
 
     return `<div class="dash">
         <div class="dash-head">
-            <h2>🎾 ${esc(court)}</h2>
-            <div class="badges"><span class="sport-badge">${padel ? '🥎 Padel' : '🎾 Tennis'}</span>${badgeHTML(current)}</div>
+            <h2>${esc(court)}</h2>
+            <div class="badges"><span class="sport-badge">${padel ? 'Padel' : 'Tennis'}</span>${badgeHTML(current)}</div>
             <span class="match-name">${eventLine}</span>
             ${meta}${tabSwitch}${tabs}${toggle}
         </div>
@@ -2080,7 +2080,7 @@ function courtCardHTML(court){
 
     if (!current){
         return `<div class="card">
-            <div class="card-head"><h2>🎾 ${title}</h2></div>
+            <div class="card-head"><h2>${title}</h2></div>
             <div class="empty-card">No match data for this court yet.</div>
         </div>`;
     }
@@ -2096,9 +2096,9 @@ function courtCardHTML(court){
 
     return `<div class="card">
         <div class="card-head">
-            <h2>🎾 ${title}</h2>
+            <h2>${title}</h2>
             <div class="badges">
-                <span class="sport-badge">${padel ? '🥎 Padel' : '🎾 Tennis'}</span>
+                <span class="sport-badge">${padel ? 'Padel' : 'Tennis'}</span>
                 ${badgeHTML(current)}
             </div>
         </div>
@@ -2145,7 +2145,7 @@ function render(){
         + courts.map(c =>
             `<a class="court-tab${c === FOCUS_COURT ? ' active' : ''}" href="/stats?court=${encodeURIComponent(c)}">${esc(c)}</a>`
         ).join('')
-        + `<a class="court-tab${!FOCUS_COURT && overviewSearch ? ' active' : ''}" href="/stats?tab=search">🔍 Search</a>`;
+        + `<a class="court-tab${!FOCUS_COURT && overviewSearch ? ' active' : ''}" href="/stats?tab=search">Search</a>`;
     if (FOCUS_COURT) return;
 
     cardsEl.style.transform = '';

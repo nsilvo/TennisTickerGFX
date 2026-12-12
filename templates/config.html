@@ -13,16 +13,16 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
     <title>Configuration - Tournament Settings</title>
     <style>
         :root {
-            --background-dark: #101017;
-            --surface-dark: #181821;
-            --surface-elevated: #222230;
-            --text-light: #f5f5f7;
-            --muted-text: #a0a0b0;
-            --primary-accent: #0d6efd;
-            --success-color: #3ddc84;
-            --error-color: #ff4b5c;
-            --test-color: #ffc107;
-            --border-soft: #333344;
+            --background-dark: #f4f6f3;
+            --surface-dark: #ffffff;
+            --surface-elevated: #f3f6f2;
+            --text-light: #0f1f17;
+            --muted-text: #5a6b61;
+            --primary-accent: #1f6f43;
+            --success-color: #15803d;
+            --error-color: #c0262d;
+            --test-color: #1f6f43;
+            --border-soft: #dde5df;
         }
 
         * { box-sizing: border-box; }
@@ -31,7 +31,7 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
             font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
             margin: 0;
             padding: 32px 16px 48px;
-            background: radial-gradient(circle at top, #202035 0, #0b0b11 55%, #05050a 100%);
+            background: #f4f6f3;
             color: var(--text-light);
             line-height: 1.5;
             min-height: 100vh;
@@ -55,13 +55,8 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
             position: sticky;
             top: 0;
             z-index: 1000;
-            background: linear-gradient(
-                180deg,
-                rgba(10, 10, 17, 0.98) 0%,
-                rgba(10, 10, 17, 0.95) 50%,
-                rgba(10, 10, 17, 0) 100%
-            );
-            border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+            background: rgba(255,255,255,0.96);
+            border-bottom: 1px solid rgba(15,31,23,0.08);
             margin: -32px -16px 32px -16px;
             padding: 12px 16px;
         }
@@ -111,22 +106,22 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
 
         .nav-links a:hover {
             color: var(--text-light);
-            background: rgba(255, 255, 255, 0.08);
-            border-color: rgba(255, 255, 255, 0.15);
+            background: rgba(15,31,23,0.08);
+            border-color: rgba(15,31,23,0.15);
         }
 
         .nav-links a.active {
             color: var(--test-color);
-            background: rgba(255, 193, 7, 0.16);
-            border-color: rgba(255, 193, 7, 0.5);
+            background: rgba(31,111,67,0.16);
+            border-color: rgba(31,111,67,0.5);
         }
 
         .card {
-            background: rgba(12, 12, 20, 0.86);
+            background: rgba(255,255,255,0.9);
             border: 1px solid var(--border-soft);
             border-radius: 12px;
             padding: 20px;
-            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+            box-shadow: 0 10px 30px rgba(15,31,23,0.0875);
         }
 
         .meta-grid {
@@ -137,8 +132,8 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
         }
 
         .meta-item {
-            background: rgba(255, 255, 255, 0.04);
-            border: 1px solid rgba(255, 255, 255, 0.06);
+            background: rgba(15,31,23,0.04);
+            border: 1px solid rgba(15,31,23,0.06);
             border-radius: 8px;
             padding: 10px 12px;
         }
@@ -168,7 +163,7 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
 
         input[type="text"] {
             width: 100%;
-            background: rgba(0, 0, 0, 0.35);
+            background: rgba(15,31,23,0.04);
             color: var(--text-light);
             border: 1px solid var(--border-soft);
             border-radius: 8px;
@@ -179,7 +174,7 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
 
         select {
             width: 100%;
-            background: rgba(0, 0, 0, 0.35);
+            background: rgba(15,31,23,0.04);
             color: var(--text-light);
             border: 1px solid var(--border-soft);
             border-radius: 8px;
@@ -191,20 +186,20 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
         input[type="text"]:focus {
             outline: none;
             border-color: var(--primary-accent);
-            box-shadow: 0 0 0 3px rgba(13, 110, 253, 0.2);
+            box-shadow: 0 0 0 3px rgba(31,111,67,0.2);
         }
 
         select:focus {
             outline: none;
             border-color: var(--primary-accent);
-            box-shadow: 0 0 0 3px rgba(13, 110, 253, 0.2);
+            box-shadow: 0 0 0 3px rgba(31,111,67,0.2);
         }
 
         .btn {
             padding: 10px 14px;
             border-radius: 8px;
-            border: 1px solid rgba(255, 193, 7, 0.7);
-            background: rgba(255, 193, 7, 0.16);
+            border: 1px solid rgba(31,111,67,0.7);
+            background: rgba(31,111,67,0.16);
             color: var(--test-color);
             font-size: 0.78rem;
             font-weight: 700;
@@ -214,7 +209,7 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
         }
 
         .btn:hover {
-            background: rgba(255, 193, 7, 0.3);
+            background: rgba(31,111,67,0.3);
         }
 
         .notice {
@@ -225,14 +220,14 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
         }
 
         .notice.success {
-            background: rgba(61, 220, 132, 0.16);
-            border: 1px solid rgba(61, 220, 132, 0.45);
+            background: rgba(22,163,74,0.16);
+            border: 1px solid rgba(22,163,74,0.45);
             color: var(--success-color);
         }
 
         .notice.error {
-            background: rgba(255, 75, 92, 0.16);
-            border: 1px solid rgba(255, 75, 92, 0.45);
+            background: rgba(220,38,38,0.16);
+            border: 1px solid rgba(220,38,38,0.45);
             color: var(--error-color);
         }
 
@@ -249,8 +244,8 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
             gap: 12px;
             padding: 10px 12px;
             border-radius: 10px;
-            background: rgba(255, 255, 255, 0.04);
-            border: 1px solid rgba(255, 255, 255, 0.08);
+            background: rgba(15,31,23,0.04);
+            border: 1px solid rgba(15,31,23,0.08);
         }
 
         .logo-preview img {
@@ -298,10 +293,10 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
     .tournid-list { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 4px; }
 .tournid-option { display: flex; align-items: center; gap: 10px; text-transform: none; letter-spacing: 0; font-weight: 500; cursor: pointer; }
 .tournid-option input { width: auto; margin: 0; }
-.tournid-count { color: var(--muted-text, #a0a0b0); font-size: 0.85em; }
+.tournid-count { color: var(--muted-text, #5a6b61); font-size: 0.85em; }
 .court-map { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 0.9rem; }
-.court-map th, .court-map td { text-align: left; padding: 6px 8px; border-top: 1px solid rgba(255,255,255,0.08); }
-.court-map th { font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted-text, #a0a0b0); }
+.court-map th, .court-map td { text-align: left; padding: 6px 8px; border-top: 1px solid rgba(15,31,23,0.08); }
+.court-map th { font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted-text, #5a6b61); }
 .court-map input { margin: 0; }
 .check-row { display: flex; align-items: center; gap: 8px; text-transform: none; letter-spacing: 0; font-weight: 500; margin: 10px 0; }
 .check-row input { width: auto; margin: 0; }
@@ -310,7 +305,7 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
 <body>
 <nav class="nav-bar">
     <div class="nav-content">
-        <h3 class="nav-title">📊 Dashboard</h3>
+        <h3 class="nav-title">Scores</h3>
         {% from "_nav.html" import nav_links with context %}
         <ul class="nav-links">{{ nav_links() }}
         </ul>
@@ -318,7 +313,7 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
 </nav>
 
 <div class="container">
-    <h1>⚙ Tournament Configuration</h1>
+    <h1>Tournament Configuration</h1>
 
     <div class="card">
         {% if message %}
@@ -381,7 +376,7 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
             <input type="hidden" name="form_name" value="result_hold">
             <p class="hint">When a match finishes, keep its result (scores and winner) as the court's vMix and overlay match
                for this many minutes, so winner graphics can run. The next match on the court going live ends it early, as does
-               <code>/api/v1/court/&lt;court&gt;/next</code> (or ⏭ Next match on the dashboard). 0 = move on straight away.
+               <code>/api/v1/court/&lt;court&gt;/next</code> (or Next match on the dashboard). 0 = move on straight away.
                Manually scored matches stay until they're marked complete.</p>
             <label for="result_hold_minutes">Minutes to hold a finished result</label>
             <input id="result_hold_minutes" name="minutes" type="number" min="0" max="120" value="{{ result_hold_minutes }}">

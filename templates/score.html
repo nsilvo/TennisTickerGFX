@@ -16,30 +16,30 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Scoring">
-<meta name="theme-color" content="#0b0b11">
+<meta name="theme-color" content="#ffffff">
 <link rel="manifest" href="/score.webmanifest">
 <link rel="apple-touch-icon" href="{{ url_for('static', filename='icons/score-180.png') }}">
 <link rel="icon" type="image/png" sizes="192x192" href="{{ url_for('static', filename='icons/score-192.png') }}">
-<title>🎾 Scoring</title>
+<title>Scoring</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.min.js"></script>
 <style>
 :root {
-    --text: #f5f5f7;
-    --muted: #a0a0b0;
-    --gold: #ffc107;
-    --green: #3ddc84;
-    --red: #ff4b5c;
-    --border: #333344;
-    --panel: rgba(14,14,24,0.92);
-    --s1: #3b8ae0;
-    --s2: #e06a35;
-    --serve: #ffd700;
+    --text: #0f1f17;
+    --muted: #5a6b61;
+    --gold: #1f6f43;
+    --green: #15803d;
+    --red: #c0262d;
+    --border: #dde5df;
+    --panel: #ffffff;
+    --s1: #1d5fb4;
+    --s2: #c2410c;
+    --serve: #7f8f00;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { height: 100%; }
 body {
     margin: 0; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    background: radial-gradient(circle at top, #202035 0, #0b0b11 55%, #05050a 100%) fixed;
+    background: #f4f6f3;
     color: var(--text); line-height: 1.4;
     padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
              max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
@@ -47,7 +47,7 @@ body {
 }
 button { font-family: inherit; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
 .hidden { display: none !important; }
-a { color: #8ab4ff; }
+a { color: #1d4ed8; }
 .muted { color: var(--muted); }
 .wrap { max-width: 1200px; margin: 0 auto; }
 
@@ -59,9 +59,9 @@ a { color: #8ab4ff; }
     font-size: 0.72rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase;
     padding: 3px 10px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted);
 }
-.pill.live { color: var(--green); border-color: rgba(61,220,132,0.6); background: rgba(61,220,132,0.12); }
-.pill.warmup { color: var(--gold); border-color: rgba(255,193,7,0.6); background: rgba(255,193,7,0.12); }
-.pill.suspended { color: var(--red); border-color: rgba(255,75,92,0.6); background: rgba(255,75,92,0.12); }
+.pill.live { color: var(--green); border-color: rgba(22,163,74,0.6); background: rgba(22,163,74,0.12); }
+.pill.warmup { color: var(--gold); border-color: rgba(31,111,67,0.6); background: rgba(31,111,67,0.12); }
+.pill.suspended { color: var(--red); border-color: rgba(220,38,38,0.6); background: rgba(220,38,38,0.12); }
 .timer { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--muted); }
 .spacer { flex: 1; }
 .btn {
@@ -71,21 +71,21 @@ a { color: #8ab4ff; }
 .btn:active:not(:disabled) { transform: scale(0.97); }
 .btn:disabled { opacity: 0.4; cursor: default; }
 .btn.small { padding: 8px 12px; font-size: 0.82rem; min-height: 40px; }
-.btn.gold { border-color: rgba(255,193,7,0.7); background: rgba(255,193,7,0.16); color: var(--gold); }
-.btn.danger { border-color: rgba(255,75,92,0.6); background: rgba(255,75,92,0.12); color: var(--red); }
-.btn.danger.armed { background: rgba(255,75,92,0.45); color: #fff; }
-.btn.on { background: rgba(255,215,0,0.25); border-color: var(--serve); }
+.btn.gold { border-color: rgba(31,111,67,0.7); background: rgba(31,111,67,0.16); color: var(--gold); }
+.btn.danger { border-color: rgba(220,38,38,0.6); background: rgba(220,38,38,0.12); color: var(--red); }
+.btn.danger.armed { background: rgba(220,38,38,0.45); color: #0f1f17; }
+.btn.on { background: rgba(202,170,0,0.25); border-color: var(--serve); }
 
 /* --- picker --- */
-.search { width: 100%; padding: 14px; border-radius: 12px; border: 1px solid var(--border); background: rgba(0,0,0,0.35); color: var(--text); font-size: 1rem; margin-bottom: 12px; }
+.search { width: 100%; padding: 14px; border-radius: 12px; border: 1px solid var(--border); background: rgba(15,31,23,0.04); color: var(--text); font-size: 1rem; margin-bottom: 12px; }
 .courts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); gap: 12px; }
 .court { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; }
 .court h2 { margin: 0 0 6px; font-size: 1rem; color: var(--gold); }
 .pick {
     display: block; text-decoration: none; color: var(--text); padding: 10px 12px; border-radius: 10px;
-    border: 1px solid rgba(255,255,255,0.08); margin-top: 8px; background: rgba(255,255,255,0.03);
+    border: 1px solid rgba(15,31,23,0.08); margin-top: 8px; background: rgba(15,31,23,0.03);
 }
-.pick:active { background: rgba(255,193,7,0.12); }
+.pick:active { background: rgba(31,111,67,0.12); }
 .pick .names { font-weight: 700; }
 .pick .meta { font-size: 0.78rem; color: var(--muted); display: flex; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
 
@@ -95,7 +95,7 @@ a { color: #8ab4ff; }
 label.field { display: block; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin: 12px 0 6px; }
 select, input[type=number] {
     width: 100%; padding: 12px; border-radius: 10px; border: 1px solid var(--border);
-    background: rgba(0,0,0,0.35); color: var(--text); font-size: 1rem;
+    background: rgba(15,31,23,0.04); color: var(--text); font-size: 1rem;
 }
 .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0 12px; }
 .choice { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
@@ -108,49 +108,49 @@ select, input[type=number] {
 /* --- scoring --- */
 .board { background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 6px 14px; }
 .row { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto 72px; gap: 10px; align-items: center; padding: 10px 0; }
-.row + .row { border-top: 1px solid rgba(255,255,255,0.08); }
+.row + .row { border-top: 1px solid rgba(15,31,23,0.08); }
 .serve-dot { width: 14px; height: 14px; border-radius: 50%; }
 .serve-dot.on { background: var(--serve); box-shadow: 0 0 10px var(--serve); }
 .name { font-weight: 800; font-size: clamp(1rem, 2.6vw, 1.5rem); overflow-wrap: anywhere; }
-.row.s1 .name { color: #7db6f5; }
-.row.s2 .name { color: #f39a6f; }
+.row.s1 .name { color: #1d4ed8; }
+.row.s2 .name { color: #c2410c; }
 .sets { display: flex; gap: 6px; }
-.set { min-width: 34px; text-align: center; padding: 4px 6px; border-radius: 8px; background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.14); font-weight: 700; font-size: clamp(0.95rem, 2.2vw, 1.25rem); font-variant-numeric: tabular-nums; }
-.set.won { background: rgba(61,220,132,0.28); border-color: rgba(61,220,132,0.8); }
+.set { min-width: 34px; text-align: center; padding: 4px 6px; border-radius: 8px; background: rgba(15,31,23,0.07); border: 1px solid rgba(15,31,23,0.14); font-weight: 700; font-size: clamp(0.95rem, 2.2vw, 1.25rem); font-variant-numeric: tabular-nums; }
+.set.won { background: rgba(22,163,74,0.28); border-color: rgba(22,163,74,0.8); }
 .set.cur { border-color: var(--gold); }
 .set sup { font-size: 0.6em; color: var(--muted); }
 .pts { text-align: right; font-size: clamp(1.6rem, 5vw, 2.6rem); font-weight: 900; color: var(--serve); font-variant-numeric: tabular-nums; }
 
 .banners { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; min-height: 34px; }
 .banner { padding: 6px 12px; border-radius: 999px; font-weight: 800; font-size: 0.85rem; letter-spacing: 0.06em; text-transform: uppercase; }
-.banner.bp { background: rgba(255,75,92,0.2); color: #ff8a95; border: 1px solid rgba(255,75,92,0.6); }
-.banner.sp { background: rgba(255,193,7,0.18); color: var(--gold); border: 1px solid rgba(255,193,7,0.6); }
-.banner.mp { background: rgba(255,193,7,0.35); color: #fff; border: 1px solid var(--gold); }
-.banner.gp { background: rgba(160,120,255,0.2); color: #c8b3ff; border: 1px solid rgba(200,179,255,0.6); }
-.banner.info { background: rgba(77,163,255,0.15); color: #9cc8ff; border: 1px solid rgba(77,163,255,0.5); }
-.banner.ends { background: rgba(61,220,132,0.2); color: var(--green); border: 1px solid rgba(61,220,132,0.6); animation: pulse 1.2s ease-in-out infinite; }
+.banner.bp { background: rgba(220,38,38,0.2); color: #b91c1c; border: 1px solid rgba(220,38,38,0.6); }
+.banner.sp { background: rgba(31,111,67,0.18); color: var(--gold); border: 1px solid rgba(31,111,67,0.6); }
+.banner.mp { background: rgba(31,111,67,0.35); color: #0f1f17; border: 1px solid var(--gold); }
+.banner.gp { background: rgba(160,120,255,0.2); color: #6d28d9; border: 1px solid rgba(124,58,237,0.6); }
+.banner.info { background: rgba(37,99,235,0.15); color: #1d4ed8; border: 1px solid rgba(37,99,235,0.5); }
+.banner.ends { background: rgba(22,163,74,0.2); color: var(--green); border: 1px solid rgba(22,163,74,0.6); animation: pulse 1.2s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.55; } }
 
 .serve-bar { display: grid; grid-template-columns: minmax(0, 1.4fr) 1fr 1fr 0.8fr; gap: 10px; align-items: stretch; margin-bottom: 10px; }
 .serve-info { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 8px 12px; display: flex; flex-direction: column; justify-content: center; }
 .serve-info .who { font-weight: 800; overflow-wrap: anywhere; }
 .serve-info .which { font-size: 0.8rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; color: var(--serve); }
-.serve-info .which.second { color: #ff8a95; }
+.serve-info .which.second { color: #b91c1c; }
 .serve-bar .btn { min-height: 64px; font-size: 1rem; }
-.btn.fault { border-color: rgba(255,75,92,0.6); color: #ff8a95; }
-.btn.fault.df { background: rgba(255,75,92,0.3); color: #fff; }
-.btn.ace { border-color: rgba(255,215,0,0.6); color: var(--serve); }
+.btn.fault { border-color: rgba(220,38,38,0.6); color: #b91c1c; }
+.btn.fault.df { background: rgba(220,38,38,0.3); color: #0f1f17; }
+.btn.ace { border-color: rgba(202,170,0,0.6); color: var(--serve); }
 
 .sides { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .side { display: flex; flex-direction: column; gap: 8px; }
 .point-btn {
-    min-height: clamp(120px, 24vh, 220px); border-radius: 18px; border: 2px solid; color: #fff; cursor: pointer;
+    min-height: clamp(120px, 24vh, 220px); border-radius: 18px; border: 2px solid; color: #0f1f17; cursor: pointer;
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 10px;
 }
-.point-btn .lbl { font-size: 0.8rem; font-weight: 800; letter-spacing: 0.16em; text-transform: uppercase; color: rgba(255,255,255,0.7); }
+.point-btn .lbl { font-size: 0.8rem; font-weight: 800; letter-spacing: 0.16em; text-transform: uppercase; color: rgba(15,31,23,0.7); }
 .point-btn .who { font-size: clamp(1.05rem, 3vw, 1.6rem); font-weight: 900; text-align: center; overflow-wrap: anywhere; }
-.side.s1 .point-btn { background: rgba(59,138,224,0.25); border-color: rgba(59,138,224,0.9); }
-.side.s2 .point-btn { background: rgba(224,106,53,0.25); border-color: rgba(224,106,53,0.9); }
+.side.s1 .point-btn { background: rgba(29,95,180,0.25); border-color: rgba(29,95,180,0.9); }
+.side.s2 .point-btn { background: rgba(194,65,12,0.25); border-color: rgba(194,65,12,0.9); }
 .point-btn:active:not(:disabled) { filter: brightness(1.25); transform: scale(0.985); }
 .point-btn:disabled { opacity: 0.35; }
 .kinds { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
@@ -160,7 +160,7 @@ select, input[type=number] {
 .mode-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 0; margin-bottom: 10px; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
 .mode-btn { border: 0; background: var(--panel); color: var(--muted); padding: 10px; font-weight: 800; font-size: 0.85rem; letter-spacing: 0.06em; text-transform: uppercase; min-height: 44px; cursor: pointer; }
 .mode-btn + .mode-btn { border-left: 1px solid var(--border); }
-.mode-btn.active { background: rgba(255,193,7,0.16); color: var(--gold); }
+.mode-btn.active { background: rgba(31,111,67,0.16); color: var(--gold); }
 .games-mode .point-btn { min-height: clamp(150px, 32vh, 280px); }
 .games-mode-hint { grid-column: 1 / -1; text-align: center; font-size: 0.82rem; color: var(--muted); }
 .toolbar { display: grid; grid-template-columns: 1.4fr 1fr 1fr 1fr; gap: 10px; margin-top: 10px; }
@@ -168,20 +168,20 @@ select, input[type=number] {
 .btn.undo { font-size: 1.05rem; }
 
 .notice { padding: 10px 14px; border-radius: 12px; margin-bottom: 10px; font-size: 0.92rem; }
-.notice.error { background: rgba(255,75,92,0.14); border: 1px solid rgba(255,75,92,0.5); color: #ff8a95; }
-.notice.info { background: rgba(77,163,255,0.12); border: 1px solid rgba(77,163,255,0.5); }
-.notice.done { background: rgba(255,193,7,0.12); border: 1px solid rgba(255,193,7,0.6); font-size: 1.05rem; font-weight: 700; }
+.notice.error { background: rgba(220,38,38,0.14); border: 1px solid rgba(220,38,38,0.5); color: #b91c1c; }
+.notice.info { background: rgba(37,99,235,0.12); border: 1px solid rgba(37,99,235,0.5); }
+.notice.done { background: rgba(31,111,67,0.12); border: 1px solid rgba(31,111,67,0.6); font-size: 1.05rem; font-weight: 700; }
 .toast {
     position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%);
-    background: rgba(8,8,14,0.96); border: 1px solid var(--border); padding: 10px 18px; border-radius: 999px;
+    background: rgba(255,255,255,0.96); border: 1px solid var(--border); padding: 10px 18px; border-radius: 999px;
     font-weight: 700; z-index: 50; pointer-events: none; transition: opacity 0.3s;
 }
 
 /* --- sheet (more menu) --- */
-.sheet-back { position: fixed; inset: 0; background: rgba(0,0,0,0.55); z-index: 40; }
+.sheet-back { position: fixed; inset: 0; background: rgba(15,31,23,0.04); z-index: 40; }
 .sheet {
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 41; max-height: 86vh; overflow-y: auto;
-    background: #12121c; border-top: 1px solid var(--border); border-radius: 20px 20px 0 0;
+    background: #ffffff; border-top: 1px solid var(--border); border-radius: 20px 20px 0 0;
     padding: 16px max(16px, env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
 }
 .sheet h3 { margin: 16px 0 8px; font-size: 0.78rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
@@ -198,12 +198,12 @@ select, input[type=number] {
 
 /* --- stats --- */
 .stats { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
-.stats td { padding: 7px 4px; border-top: 1px solid rgba(255,255,255,0.07); font-variant-numeric: tabular-nums; }
+.stats td { padding: 7px 4px; border-top: 1px solid rgba(15,31,23,0.07); font-variant-numeric: tabular-nums; }
 .stats td:first-child { text-align: right; font-weight: 700; width: 30%; }
 .stats td:last-child { text-align: left; font-weight: 700; width: 30%; }
 .stats td.lbl { text-align: center; color: var(--muted); font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
 .recent { list-style: none; margin: 8px 0 0; padding: 0; font-size: 0.85rem; color: var(--muted); }
-.recent li { padding: 4px 0; border-top: 1px solid rgba(255,255,255,0.06); }
+.recent li { padding: 4px 0; border-top: 1px solid rgba(15,31,23,0.06); }
 .recent strong { color: var(--text); }
 
 @media (max-width: 640px) {
@@ -221,15 +221,15 @@ select, input[type=number] {
 <div class="wrap">
     <div class="topbar">
         <a href="/score" class="btn small" id="back-btn">← Matches</a>
-        <h1 id="title">🎾 Scoring</h1>
+        <h1 id="title">Scoring</h1>
         <span class="event" id="event"></span>
         <span class="spacer"></span>
         <span class="pill hidden" id="status-pill"></span>
         <span class="pill hidden" id="sync-pill"></span>
         <span class="timer" id="timer"></span>
-        <button type="button" class="btn small" id="fs-btn" data-act="fullscreen">⛶ Full screen</button>
-        <button type="button" class="btn small" id="install-btn" data-act="install">📲 Install app</button>
-        <a href="/scorer/login" class="btn small" id="who-btn">👤 Sign in</a>
+        <button type="button" class="btn small" id="fs-btn" data-act="fullscreen">Full screen</button>
+        <button type="button" class="btn small" id="install-btn" data-act="install">Install app</button>
+        <a href="/scorer/login" class="btn small" id="who-btn">Sign in</a>
         <a href="/" class="btn small" id="home-btn">Dashboard</a>
     </div>
     <div id="notice"></div>
@@ -275,7 +275,7 @@ select, input[type=number] {
                 <button type="button" class="btn" data-setup-mode="games">▦ Game by game<br><small class="muted">just the games</small></button>
             </div>
             <div class="start-row">
-                <button class="btn" type="button" data-start="warmup">⏱ Warm-up</button>
+                <button class="btn" type="button" data-start="warmup">Warm-up</button>
                 <button class="btn gold" type="button" data-start="live">▶ Start match · set live</button>
             </div>
         </div>
@@ -300,10 +300,10 @@ select, input[type=number] {
             <div class="side s2" id="side2"></div>
         </div>
         <div class="toolbar">
-            <button class="btn undo gold" type="button" data-act="undo">↶ Undo</button>
-            <button class="btn" type="button" data-act="swap-server">⇄ Server</button>
-            <button class="btn" type="button" data-act="stats">📊 Stats</button>
-            <button class="btn" type="button" data-act="more">☰ More</button>
+            <button class="btn undo gold" type="button" data-act="undo">Undo</button>
+            <button class="btn" type="button" data-act="swap-server">Server</button>
+            <button class="btn" type="button" data-act="stats">Stats</button>
+            <button class="btn" type="button" data-act="more">More</button>
         </div>
         <div class="card hidden" id="stats-card" style="margin-top:12px"></div>
     </section>
@@ -372,7 +372,7 @@ function toggleFullscreen(){
         if (p && p.catch) p.catch(() => showInstall(true));
     } catch(e){ showInstall(true); }
 }
-function updateFsButton(){ $('fs-btn').textContent = fsElement() ? '🗗 Exit full screen' : '⛶ Full screen'; }
+function updateFsButton(){ $('fs-btn').textContent = fsElement() ? 'Exit full screen' : 'Full screen'; }
 document.addEventListener('fullscreenchange', updateFsButton);
 document.addEventListener('webkitfullscreenchange', updateFsButton);
 
@@ -392,7 +392,7 @@ function showInstall(fromFullscreen){
     const steps = isIOS
         ? `<ol class="install-steps">
             <li>Open this page in <strong>Safari</strong>.</li>
-            <li>Tap the <span class="kbd-icon">Share ⬆︎</span> button (top right on iPad, bottom on iPhone).</li>
+            <li>Tap the <span class="kbd-icon">Share ︎</span> button (top right on iPad, bottom on iPhone).</li>
             <li>Choose <strong>Add to Home Screen</strong>, then <strong>Add</strong>.</li>
             <li>Open <strong>Scoring</strong> from your home screen: it runs full screen with no address bar, and keeps the screen awake while scoring.</li>
            </ol>`
@@ -465,13 +465,13 @@ function renderPicker(){
         if (shown.length) courts.push({ court: c, ms: shown, rank: live.length ? 0 : 1 });
     });
     courts.sort((a, b) => a.rank - b.rank || a.court.localeCompare(b.court, undefined, { numeric: true }));
-    $('courts').innerHTML = courts.map(({ court, ms }) => `<div class="court"><h2>🎾 ${esc(court)}</h2>${ms.map(m => {
+    $('courts').innerHTML = courts.map(({ court, ms }) => `<div class="court"><h2>${esc(court)}</h2>${ms.map(m => {
         const b = m.awaiting_confirmation ? 'FINISHED' : bucket(m);
         const next = b === 'UPCOMING';
         return `<a class="pick" href="/score?match=${encodeURIComponent(m.matchid)}">
             <div class="names">${esc(m.player1)} <span class="muted">v</span> ${esc(m.player2)}</div>
             <div class="meta"><span class="pill ${b === 'LIVE' ? 'live' : b === 'FINISHED' ? 'warmup' : ''}">${next ? 'NEXT' : esc(b)}</span>
-                ${m.awaiting_confirmation ? '<span class="pill warmup">Mark complete</span>' : m.manual ? '<span class="pill warmup">✍️ Scored here</span>' : ''}
+                ${m.awaiting_confirmation ? '<span class="pill warmup">Mark complete</span>' : m.manual ? '<span class="pill warmup">Scored here</span>' : ''}
                 <span>${esc(m.matchname || '')}</span>
                 ${m.schedtime ? `<span>${esc(m.schedtime)}</span>` : ''}
                 ${scoreLine(m) ? `<strong>${esc(scoreLine(m))}</strong>` : ''}</div>
@@ -499,7 +499,7 @@ function names(){ return (data && data.names) || ['Side 1', 'Side 2']; }
 
 function render(){
     const m = data.match || {};
-    $('title').textContent = `🎾 ${m.court || 'Court'}`;
+    $('title').textContent = `${m.court || 'Court'}`;
     $('event').textContent = [m.tname, m.matchname].filter(Boolean).join(' · ');
     if (!data.active){ renderSetup(); return; }
     $('setup').classList.add('hidden');
@@ -521,7 +521,7 @@ function boardHTML(st, live){
     const [n1, n2] = names();
     const row = who => `<div class="row s${who}">
         <span class="serve-dot${live && !st.winner && st.server === who ? ' on' : ''}"></span>
-        <span class="name">${esc(who === 1 ? n1 : n2)}${st.winner === who ? ' 🏆' : ''}</span>
+        <span class="name">${esc(who === 1 ? n1 : n2)}${st.winner === who ? ' ' : ''}</span>
         <span class="sets">${setsHTML(st, who)}</span>
         <span class="pts">${esc(st.points[who - 1] || '')}</span>
     </div>`;
@@ -538,7 +538,7 @@ function renderSetup(){
     const [n1, n2] = names();
     $('setup-board').innerHTML = `<div class="row s1"><span></span><span class="name">${esc(n1)}</span><span class="sets">${esc(scoreLine(m))}</span><span></span></div>
         <div class="row s2"><span></span><span class="name">${esc(n2)}</span><span></span><span></span></div>`;
-    $('first-server').innerHTML = [1, 2].map(w => `<button type="button" class="btn${firstServer === w ? ' on' : ''}" data-first="${w}">🎾 ${esc(w === 1 ? n1 : n2)}</button>`).join('');
+    $('first-server').innerHTML = [1, 2].map(w => `<button type="button" class="btn${firstServer === w ? ' on' : ''}" data-first="${w}">${esc(w === 1 ? n1 : n2)}</button>`).join('');
     const hasScore = (+m.sets_played_count || 0) > 0;
     $('from-feed-wrap').classList.toggle('hidden', !hasScore);
     document.querySelectorAll('[data-setup-mode]').forEach(b => b.classList.toggle('on', b.dataset.setupMode === getMode()));
@@ -590,15 +590,15 @@ function renderScoring(){
     $('board').innerHTML = boardHTML(st, live);
 
     const banners = [];
-    if (done) banners.push(`<span class="banner mp">🏆 ${esc(st.winner === 1 ? n1 : n2)} win${st.end_reason ? ` (${esc(st.end_reason)})` : ''}</span>`);
-    if (st.change_ends) banners.push('<span class="banner ends">⇄ Change ends</span>');
+    if (done) banners.push(`<span class="banner mp">${esc(st.winner === 1 ? n1 : n2)} win${st.end_reason ? ` (${esc(st.end_reason)})` : ''}</span>`);
+    if (st.change_ends) banners.push('<span class="banner ends">Change ends</span>');
     [1, 2].forEach(w => {
         const f = st.flags[w];
         if (!f) return;
         const cls = f === 'match point' ? 'mp' : f === 'set point' ? 'sp' : f === 'break point' ? 'bp' : 'info';
         if (f !== 'game point') banners.push(`<span class="banner ${cls}">${esc(f)} · ${esc(w === 1 ? n1 : n2)}</span>`);
     });
-    if (st.deciding_point) banners.push(`<span class="banner gp">★ ${esc(st.deciding_point)} point</span>`);
+    if (st.deciding_point) banners.push(`<span class="banner gp">${esc(st.deciding_point)} point</span>`);
     if (st.in_match_tiebreak) banners.push(`<span class="banner info">Match tiebreak to ${st.rules.mtb_points}</span>`);
     else if (st.in_tiebreak) banners.push('<span class="banner info">Tiebreak</span>');
     if (st.status === 'suspended') banners.push('<span class="banner bp">Play suspended</span>');
@@ -657,13 +657,13 @@ function renderScoring(){
 
 function feedNotice(st, done){
     if (leaseNotice()) return;
-    if (data.feed_newer) notice(`📡 TennisTicker has updated the score since your last action, so the feed's score is on air.
+    if (data.feed_newer) notice(`TennisTicker has updated the score since your last action, so the feed's score is on air.
         Your next point carries on from it. <button class="btn small" type="button" data-act="resync">Sync now</button>
         <button class="btn small" type="button" data-act="lock-on">Ignore feed for this match</button>`, 'info');
-    else if (st.awaiting_confirmation) notice(`🏆 Match finished. The result and winner are on air for graphics.
-        Check the score, then <button class="btn gold" type="button" data-act="complete">✔ Mark complete</button>
+    else if (st.awaiting_confirmation) notice(`Match finished. The result and winner are on air for graphics.
+        Check the score, then <button class="btn gold" type="button" data-act="complete">Mark complete</button>
         <span class="muted" style="font-size:0.85rem">Mistake? Use Undo.</span>`, 'done');
-    else if (done) notice(`✔ Marked complete. <a class="btn small gold" href="/score">Next match →</a>
+    else if (done) notice(`Marked complete. <a class="btn small gold" href="/score">Next match →</a>
         <button class="btn small" type="button" data-act="stop-armed">Hand back to feed</button>`, 'done');
     else notice('');
 }
@@ -719,9 +719,9 @@ function renderSheet(){
     $('sheet-inner').innerHTML = `
         <h3>Match status</h3>
         <div class="opts">
-            <button class="btn${status === 'warmup' ? ' on' : ''}" data-act="status" data-status="warmup"${st.winner ? ' disabled' : ''}>⏱ Warm-up</button>
+            <button class="btn${status === 'warmup' ? ' on' : ''}" data-act="status" data-status="warmup"${st.winner ? ' disabled' : ''}>Warm-up</button>
             <button class="btn${status === 'live' ? ' on' : ''}" data-act="status" data-status="live"${st.winner ? ' disabled' : ''}>▶ Live</button>
-            <button class="btn${status === 'suspended' ? ' on' : ''}" data-act="status" data-status="suspended"${st.winner ? ' disabled' : ''}>⏸ Suspend (rain / light)</button>
+            <button class="btn${status === 'suspended' ? ' on' : ''}" data-act="status" data-status="suspended"${st.winner ? ' disabled' : ''}>Suspend (rain / light)</button>
         </div>
         <h3>Point penalty (code violation)</h3>
         <div class="opts">
@@ -758,9 +758,9 @@ function renderSheet(){
            deuce: ${esc(st.rules.deuce_mode)}.</p>
         <h3>TennisTicker feed</h3>
         <div class="opts">
-            <button class="btn${data.feed_lock ? ' on' : ''}" data-act="${data.feed_lock ? 'lock-off' : 'lock-on'}">${data.feed_lock ? '🔒 Ignoring feed (tap to allow)' : '🔓 Feed can take over (tap to lock)'}</button>
+            <button class="btn${data.feed_lock ? ' on' : ''}" data-act="${data.feed_lock ? 'lock-off' : 'lock-on'}">${data.feed_lock ? 'Ignoring feed (tap to allow)' : 'Feed can take over (tap to lock)'}</button>
             <button class="btn" data-act="resync">Carry on from feed score</button>
-            <button class="btn${armed === 'stop' ? ' danger armed' : ' danger'}" data-act="arm" data-arm="stop">${armed === 'stop' ? 'Tap again to stop scoring' : '⏹ Stop scoring · hand back to feed'}</button>
+            <button class="btn${armed === 'stop' ? ' danger armed' : ' danger'}" data-act="arm" data-arm="stop">${armed === 'stop' ? 'Tap again to stop scoring' : 'Stop scoring · hand back to feed'}</button>
         </div>
         <div style="margin-top:16px"><button class="btn gold" style="width:100%" data-act="close">Done</button></div>`;
 }
@@ -827,7 +827,7 @@ async function flush(){
         } catch(e){ resp = null; }
         if (!resp || resp.status >= 500){
             // Offline or server trouble: keep everything and try again shortly
-            notice(`📶 No connection - ${pending.length} action(s) saved on this device and will be sent automatically.`, 'info');
+            notice(`No connection - ${pending.length} action(s) saved on this device and will be sent automatically.`, 'info');
             flushing = false;
             retryTimer = setTimeout(flush, retryDelay);
             retryDelay = Math.min(retryDelay * 2, 15000);
@@ -943,7 +943,7 @@ function showWho(who){
     whoAmI = who || null;
     const b = $('who-btn');
     b.href = loginUrl();
-    b.textContent = who ? `👤 ${who.name}` : '👤 Sign in';
+    b.textContent = who ? `${who.name}` : 'Sign in';
     b.title = who ? `Signed in as ${who.name} (${who.role}) - tap to sign out` : 'Sign in to score';
 }
 // Shows a lease message when there is one (returns true), so it wins over the other notices
