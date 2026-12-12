@@ -1,0 +1,391 @@
+<!--
+File: templates/caspar_gfx.html
+Description: Match bumper, score card and winner graphics for CasparCG / vMix (1920x1080,
+             transparent). The bumper image animates on first, then two sides slide in from
+             the edges and meet in the middle. Look is set in /caspar/gfx/editor.
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Match Graphics{% if court %} {{ court }}{% endif %}</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.min.js"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/flag-icon-css/3.5.0/css/flag-icon.min.css"/>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="{{ fonts_url }}">
+<style>
+:root {
+    --panel: #0b1a3c; --accent: #2f63e0; --ink: #fff; --sub: #fff;
+    --font: 'Oswald', 'Arial Narrow', sans-serif; --case: uppercase;
+    --w: 1500px; --h: 120px; --bottom: 90px; --split: 50%; --step: 14px; --bar: 8px;
+    --logo-h: 64px; --name: 40px; --t: 1;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; }
+body.debug-mode { background: #000; }
+#canvas { position: absolute; top: 0; left: 0; width: 1920px; height: 1080px; overflow: hidden;
+    font-family: var(--font); color: var(--ink); text-transform: var(--case); }
+
+/* ---------- Shared frame: logo, then two sides meeting in the middle ---------- */
+.gfx { position: absolute; left: 50%; bottom: var(--bottom); width: var(--w); transform: translateX(-50%); visibility: hidden; }
+.gfx.on, .gfx.leaving { visibility: visible; }
+.panel { position: absolute; background: var(--panel); z-index: 0;
+    transition: transform calc(520ms * var(--t)) cubic-bezier(0.55, 0, 0.75, 0.2) calc(140ms * var(--t)); }
+.panel.left  { left: 0; width: var(--split); top: var(--step); bottom: 0; transform: translateX(-2200px); }
+.panel.right { right: 0; width: calc(100% - var(--split)); top: 0; bottom: var(--step); transform: translateX(2200px); }
+.panel .bar { position: absolute; left: 0; right: 0; height: var(--bar); background: var(--accent); }
+.panel.left .bar { bottom: 0; }
+.panel.right .bar { top: 0; }
+.gfx.on .panel { transform: none;
+    transition: transform calc(700ms * var(--t)) cubic-bezier(0.16, 1, 0.3, 1) calc(380ms * var(--t)); }
+
+.logo { display: block; height: var(--logo-h); width: auto; max-width: 100%; object-fit: contain;
+    opacity: 0; transform: scale(0.82);
+    transition: opacity calc(300ms * var(--t)) ease calc(520ms * var(--t)), transform calc(300ms * var(--t)) ease calc(520ms * var(--t)); }
+.gfx.on .logo { opacity: 1; transform: none;
+    transition: opacity calc(420ms * var(--t)) ease 0ms, transform calc(520ms * var(--t)) cubic-bezier(0.2, 1.4, 0.4, 1) 0ms; }
+
+.txt { opacity: 0; transform: translateY(8px);
+    transition: opacity calc(180ms * var(--t)) ease 0ms, transform calc(180ms * var(--t)) ease 0ms; }
+.gfx.on .txt { opacity: 1; transform: none;
+    transition: opacity calc(320ms * var(--t)) ease calc(900ms * var(--t)), transform calc(320ms * var(--t)) ease calc(900ms * var(--t)); }
+
+.instant, .instant * { transition: none !important; }
+
+.content { position: relative; z-index: 1; display: grid; align-items: center;
+    min-height: calc(var(--h) + var(--step)); padding: calc(var(--step) + var(--bar)) 0; }
+.name { font-size: var(--name); font-weight: 600; line-height: 1.1; white-space: nowrap; overflow: hidden;
+    letter-spacing: 0.01em; }
+.sub { color: var(--sub); font-size: calc(var(--name) * 0.4); font-weight: 500; letter-spacing: 0.08em; white-space: nowrap; }
+.flags { display: inline-flex; gap: 6px; margin: 0 12px; font-size: calc(var(--name) * 0.7); vertical-align: middle; }
+.flags:empty { display: none; }
+
+/* ---------- Bumper: name | logo + match | name ---------- */
+#gfx-bumper .content { grid-template-columns: calc(var(--split) - var(--logo-col) / 2) var(--logo-col) 1fr; --logo-col: max(22%, calc(var(--logo-h) * 3)); }
+#gfx-bumper .side { display: flex; justify-content: center; align-items: center; min-width: 0; padding: 0 24px; }
+#gfx-bumper .centre { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-width: 0; }
+#gfx-bumper .centre .sub { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- Score card ---------- */
+#gfx-scorecard { width: calc(var(--w) * 0.72); }
+#gfx-scorecard .content { min-height: 0; padding: calc(var(--step) + var(--bar) + 14px) 0; }
+#gfx-scorecard table { border-collapse: collapse; width: 100%; }
+#gfx-scorecard td, #gfx-scorecard th { padding: 2px 0; vertical-align: middle; }
+#gfx-scorecard th { color: var(--sub); font-size: calc(var(--name) * 0.55); font-weight: 600; letter-spacing: 0.04em; text-align: center; }
+#gfx-scorecard .sc-logo { width: calc(var(--logo-h) * 2.6 + 48px); text-align: center; padding: 0 24px; }
+#gfx-scorecard .sc-logo .logo { margin: 0 auto; }
+#gfx-scorecard .sc-name { padding: 0 24px 0 40px; }
+#gfx-scorecard .sc-name .name { display: block; font-size: calc(var(--name) * 0.8); max-width: calc(var(--w) * 0.4); }
+#gfx-scorecard .sc-set { width: calc(var(--name) * 3); text-align: center; font-size: calc(var(--name) * 0.85); font-weight: 600; }
+#gfx-scorecard .sc-set sup { font-size: 0.5em; margin-left: 2px; }
+#gfx-scorecard .sc-set.now { color: var(--accent); filter: brightness(1.6); }
+#gfx-scorecard .sc-end { width: 32px; }
+#gfx-scorecard th.sc-head-match { text-align: left; padding-left: 40px; font-size: calc(var(--name) * 0.36); font-weight: 500; letter-spacing: 0.08em; }
+
+/* ---------- Winner: logo + WINNER | name ---------- */
+#gfx-winner .content { grid-template-columns: var(--split) 1fr; }
+#gfx-winner .left { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 0 26px 0 32px; min-width: 0; }
+#gfx-winner .label { margin-left: auto; color: var(--sub); font-size: calc(var(--name) * 0.8); font-weight: 600; letter-spacing: 0.04em; white-space: nowrap; }
+#gfx-winner .right { display: flex; align-items: baseline; gap: 22px; padding: 0 32px 0 26px; min-width: 0; }
+#gfx-winner .score { color: var(--sub); font-size: calc(var(--name) * 0.55); font-weight: 500; white-space: nowrap; }
+
+#debug-note { position: absolute; top: 12px; left: 12px; color: #0f0; font: 13px monospace; display: none; }
+body.debug-mode #debug-note { display: block; }
+body.preview #debug-note { display: none; }
+</style>
+</head>
+<body class="{% if debug_mode %}debug-mode{% endif %}{% if preview %} preview{% endif %}">
+<div id="canvas">
+    <div class="gfx" id="gfx-bumper">
+        <div class="panel left"><div class="bar"></div></div>
+        <div class="panel right"><div class="bar"></div></div>
+        <div class="content">
+            <div class="side"><span class="flags txt" id="b-flags-1"></span><span class="name txt fit" id="b-name-1"></span></div>
+            <div class="centre">
+                <img class="logo" alt="">
+                <div class="sub txt" id="b-sub"></div>
+            </div>
+            <div class="side"><span class="name txt fit" id="b-name-2"></span><span class="flags txt" id="b-flags-2"></span></div>
+        </div>
+    </div>
+
+    <div class="gfx" id="gfx-scorecard">
+        <div class="panel left"><div class="bar"></div></div>
+        <div class="panel right"><div class="bar"></div></div>
+        <div class="content"><table id="sc-table"></table></div>
+    </div>
+
+    <div class="gfx" id="gfx-winner">
+        <div class="panel left"><div class="bar"></div></div>
+        <div class="panel right"><div class="bar"></div></div>
+        <div class="content">
+            <div class="left"><img class="logo" alt=""><span class="label txt">Winner</span></div>
+            <div class="right"><span class="flags txt" id="w-flags"></span><span class="name txt fit" id="w-name"></span><span class="score txt" id="w-score"></span></div>
+        </div>
+    </div>
+
+    <div id="debug-note">match graphics: <span id="dbg"></span></div>
+</div>
+
+<script id="gfx-config" type="application/json">{{ {
+    "court": court, "matchid": matchid, "graphic": graphic, "preview": preview,
+    "sample": sample, "autoplay": autoplay, "data": data, "sampleMatch": sample_match,
+    "style": style, "fonts": fonts, "logo": logo_url, "state": graphics_state
+} | tojson }}</script>
+<script>
+const CFG = JSON.parse(document.getElementById('gfx-config').textContent);
+const KINDS = ['bumper', 'scorecard', 'winner'];
+const EL = Object.fromEntries(KINDS.map(k => [k, document.getElementById('gfx-' + k)]));
+let style = CFG.style;
+let data = CFG.data || { current: null, next: null };
+const useSample = CFG.sample || Boolean(CFG.preview);
+const shown = { bumper: false, scorecard: false, winner: false };
+
+// ---------- Style ----------
+function hexToRgba(hex, pct){
+    const h = String(hex || '').replace('#', '');
+    const n = parseInt(h.length === 6 ? h : '0b1a3c', 16);
+    return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${(Number(pct) / 100).toFixed(2)})`;
+}
+function applyStyle(s){
+    style = { ...style, ...s };
+    const r = document.documentElement.style;
+    const font = (CFG.fonts[style.font] || CFG.fonts.oswald)[0];
+    r.setProperty('--panel', hexToRgba(style.panel_color, style.panel_opacity));
+    r.setProperty('--accent', style.accent_color);
+    r.setProperty('--ink', style.text_color);
+    r.setProperty('--sub', style.sub_text_color);
+    r.setProperty('--font', font);
+    r.setProperty('--case', style.uppercase ? 'uppercase' : 'none');
+    for (const [k, v] of [['--w', 'width'], ['--h', 'height'], ['--bottom', 'bottom'], ['--step', 'step'],
+                          ['--bar', 'bar'], ['--logo-h', 'logo_height'], ['--name', 'name_size']]) r.setProperty(k, `${Number(style[v])}px`);
+    r.setProperty('--split', `${Number(style.split)}%`);
+    r.setProperty('--t', String(Number(style.speed) / 100));
+    document.querySelectorAll('.logo').forEach(img => {
+        img.style.display = CFG.logo ? '' : 'none';
+        if (CFG.logo && img.getAttribute('src') !== CFG.logo) img.src = CFG.logo;
+    });
+    renderAll();
+}
+
+// ---------- Names ----------
+const iso3ToIso2 = {'GBR':'gb','ESP':'es','SRB':'rs','FRA':'fr','GER':'de','USA':'us','CAN':'ca','AUS':'au',
+    'NED':'nl','SUI':'ch','ITA':'it','CRO':'hr','POL':'pl','SWE':'se','NOR':'no','ARG':'ar','BRA':'br','ROU':'ro',
+    'DEN':'dk','POR':'pt','BEL':'be','FIN':'fi','CHN':'cn','JPN':'jp','HUN':'hu','IRL':'ie','SCO':'gb-sct',
+    'WAL':'gb-wls','ENG':'gb-eng','RSA':'za','CZE':'cz','AUT':'at','IND':'in'};
+const toISO2 = c => { c = String(c || '').toUpperCase(); return iso3ToIso2[c] || c.slice(0, 2).toLowerCase(); };
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));
+const titleCase = t => t.toLowerCase().replace(/(^|[\s\-'])(\p{L})/gu, (m, a, b) => a + b.toUpperCase()).replace(/\bMc(\p{L})/gu, (m, b) => 'Mc' + b.toUpperCase());
+
+// "TAYLOR, Alex (GBR)" / "TAYLOR A (GBR)" / "Alex TAYLOR" -> { name: "Alex Taylor", country: "GBR" }
+function parsePerson(raw){
+    const cm = raw.match(/\(([A-Za-z]{2,3})\)/);
+    const t = raw.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!t) return null;
+    let surname = '', first = '';
+    if (t.includes(',')) [surname, first] = t.split(',').map(x => x.trim());
+    else {
+        const w = t.split(' ');
+        const caps = w.filter(x => x.length > 1 && /\p{Lu}/u.test(x) && x === x.toUpperCase());
+        if (w.length > 1 && /^\p{Lu}{1,2}\.?$/u.test(w[w.length - 1])) { first = w.pop(); surname = w.join(' '); }
+        else if (caps.length && caps.length < w.length) { surname = caps.join(' '); first = w.filter(x => !caps.includes(x)).join(' '); }
+        else { surname = w.pop(); first = w.join(' '); }
+    }
+    if (/^\p{Lu}{1,2}$/u.test(first)) first += '.';          // feed initial: "A" -> "A."
+    return { key: t.toUpperCase(), name: [first, titleCase(surname)].filter(Boolean).join(' '), country: cm ? cm[1].toUpperCase() : '' };
+}
+const sideEntries = raw => String(raw || '').split('/').map(p => parsePerson(p.trim())).filter(Boolean);
+
+// Full names from the player bios (falls back to the feed name)
+const playerCache = new Map();
+function ensurePlayers(entries){
+    if (useSample && (data.current || {}).sample) return;
+    entries.forEach(p => {
+        if (playerCache.has(p.key)) return;
+        playerCache.set(p.key, null);
+        fetch(`/api/v1/player/${encodeURIComponent(p.key)}`).then(r => r.ok ? r.json() : null)
+            .then(j => { if (j && j.name){ playerCache.set(p.key, j); renderAll(); } }).catch(() => {});
+    });
+}
+// The lookup echoes the feed name when there is no bio; only a real full name replaces ours
+const fullName = p => {
+    const bio = String((playerCache.get(p.key) || {}).name || '').trim();
+    if (!bio || bio.toUpperCase() === p.key) return p.name;
+    const parsed = parsePerson(bio);
+    return parsed ? parsed.name : p.name;
+};
+const sideName = entries => entries.map(fullName).join(' / ');
+const flagsHTML = entries => style.show_flags
+    ? entries.filter(p => p.country).map(p => `<span class="flag-icon flag-icon-${esc(toISO2(p.country))}"></span>`).join('') : '';
+
+// Shrink a name until it fits its box
+function fit(el){
+    el.style.fontSize = '';
+    let size = parseFloat(getComputedStyle(el).fontSize);
+    while (el.scrollWidth > el.clientWidth + 1 && size > 12){ size -= 1; el.style.fontSize = size + 'px'; }
+}
+
+// ---------- Data ----------
+const sampleMatch = CFG.sampleMatch;
+function matchFor(kind){
+    const m = kind === 'bumper' ? (data.next || data.current) : data.current;
+    if (m) return m;
+    return useSample ? sampleMatch : null;
+}
+const int = v => { const n = parseInt(v, 10); return Number.isFinite(n) ? n : null; };
+
+function renderBumper(){
+    const m = matchFor('bumper');
+    if (!m) return;
+    const s1 = sideEntries(m.player1_full || m.player1), s2 = sideEntries(m.player2_full || m.player2);
+    ensurePlayers([...s1, ...s2]);
+    document.getElementById('b-name-1').textContent = sideName(s1);
+    document.getElementById('b-name-2').textContent = sideName(s2);
+    document.getElementById('b-flags-1').innerHTML = flagsHTML(s1);
+    document.getElementById('b-flags-2').innerHTML = flagsHTML(s2);
+    document.getElementById('b-sub').textContent = m.matchname || m.tname || '';
+}
+
+function renderScorecard(){
+    const m = matchFor('scorecard');
+    if (!m) return;
+    const s1 = sideEntries(m.player1_full || m.player1), s2 = sideEntries(m.player2_full || m.player2);
+    ensurePlayers([...s1, ...s2]);
+    const played = int(m.sets_played_count) || 0;
+    const cols = Math.max(3, played);
+    const finished = Boolean((m.winner_name || '').trim());
+    const sets = [];
+    for (let i = 1; i <= cols; i++){
+        const a = int(m[`set${i}_p1`]), b = int(m[`set${i}_p2`]);
+        sets.push(i <= played && (a !== null || b !== null) ? { a: a || 0, b: b || 0, tb: String(m[`set${i}_tb`] || '').trim(), now: !finished && i === played } : null);
+    }
+    const logo = style.scorecard_logo && CFG.logo;
+    const cell = (set, mine) => {
+        if (!set) return '<td class="sc-set txt">-</td>';
+        const v = mine ? set.a : set.b, o = mine ? set.b : set.a;
+        const tb = set.tb && !set.now && v < o && Math.max(v, o) >= 7 ? `<sup>${esc(set.tb)}</sup>` : '';
+        return `<td class="sc-set txt${set.now ? ' now' : ''}">${v}${tb}</td>`;
+    };
+    const row = (entries, mine) => `<tr><td class="sc-name"><span class="flags txt">${flagsHTML(entries)}</span><span class="name txt fit">${esc(sideName(entries))}</span></td>${sets.map(s => cell(s, mine)).join('')}<td class="sc-end"></td></tr>`;
+    document.getElementById('sc-table').innerHTML =
+        `<tr>${logo ? `<td class="sc-logo" rowspan="3"><img class="logo" src="${esc(CFG.logo)}" alt=""></td>` : ''}<th class="sc-head-match txt">${esc(m.matchname || '')}</th>${sets.map((_, i) => `<th class="txt">Set ${i + 1}</th>`).join('')}<th class="sc-end"></th></tr>`
+        + row(s1, true) + row(s2, false);
+}
+
+function scoreLine(m){
+    const out = [];
+    for (let i = 1; i <= (int(m.sets_played_count) || 0); i++){
+        const a = int(m[`set${i}_p1`]) || 0, b = int(m[`set${i}_p2`]) || 0;
+        if (a || b) out.push(m.winner === '2' ? `${b}-${a}` : `${a}-${b}`);
+    }
+    return out.join('  ');
+}
+function renderWinner(){
+    const m = matchFor('winner');
+    if (!m) return;
+    let side = String(m.winner || '').trim();
+    if (side !== '1' && side !== '2'){
+        if (!useSample) return;
+        side = '1';                       // preview: show the first side as the winner
+    }
+    const entries = sideEntries(side === '1' ? (m.player1_full || m.player1) : (m.player2_full || m.player2));
+    ensurePlayers(entries);
+    document.getElementById('w-name').textContent = sideName(entries);
+    document.getElementById('w-flags').innerHTML = flagsHTML(entries);
+    document.getElementById('w-score').textContent = style.winner_score ? scoreLine({ ...m, winner: side }) : '';
+}
+
+function renderAll(){
+    renderBumper(); renderScorecard(); renderWinner();
+    document.querySelectorAll('.fit').forEach(fit);
+    document.getElementById('dbg').textContent = `${CFG.court || CFG.matchid || 'sample'} | ${JSON.stringify(shown)}`;
+}
+
+// ---------- Show / hide ----------
+let leaveTimers = {};
+function show(kind, { instant = false } = {}){
+    const el = EL[kind];
+    const m = matchFor(kind);
+    if (!el || !m) return;
+    if (kind === 'winner' && !useSample && !['1', '2'].includes(String(m.winner || '').trim())) return;
+    renderAll();
+    clearTimeout(leaveTimers[kind]);
+    el.classList.remove('leaving');
+    if (instant){ el.classList.add('instant'); el.classList.add('on'); void el.offsetWidth; el.classList.remove('instant'); }
+    else if (!el.classList.contains('on')){ void el.offsetWidth; el.classList.add('on'); }
+    shown[kind] = true;
+}
+function hide(kind, { instant = false } = {}){
+    const el = EL[kind];
+    if (!el) return;
+    shown[kind] = false;
+    if (instant){ el.classList.add('instant'); el.classList.remove('on', 'leaving'); void el.offsetWidth; el.classList.remove('instant'); return; }
+    if (!el.classList.contains('on')) return;
+    el.classList.add('leaving');
+    el.classList.remove('on');
+    leaveTimers[kind] = setTimeout(() => el.classList.remove('leaving'), 1100 * Number(style.speed) / 100);
+}
+function applyState(state){
+    KINDS.forEach(k => {
+        if (CFG.graphic && k !== CFG.graphic) return;
+        if (state[k] && !shown[k]) show(k);
+        else if (!state[k] && shown[k]) hide(k);
+    });
+}
+
+// CasparCG template calls (single-graphic pages: ?graphic=bumper)
+const single = () => CFG.graphic || CFG.preview || 'bumper';
+window.play = () => show(single());
+window.stop = () => hide(single());
+window.next = () => { hide(single(), { instant: true }); show(single()); };
+window.update = () => refresh();
+
+// ---------- Live data ----------
+let refreshTimer = null;
+function refresh(){
+    if (!CFG.court && !CFG.matchid) return;
+    const url = CFG.court ? `/api/v1/court/${encodeURIComponent(CFG.court)}/gfx${CFG.matchid ? `?matchid=${encodeURIComponent(CFG.matchid)}` : ''}`
+                          : `/api/v1/court/-/gfx?matchid=${encodeURIComponent(CFG.matchid)}`;
+    fetch(url).then(r => r.ok ? r.json() : null).then(j => { if (j){ data = j; renderAll(); } }).catch(() => {});
+}
+if (CFG.court || CFG.matchid){
+    const socket = io(window.location.origin);
+    socket.on('connect', () => socket.emit('subscribe', CFG.court ? { court: CFG.court } : { matchid: CFG.matchid }));
+    socket.on('match_update', () => { clearTimeout(refreshTimer); refreshTimer = setTimeout(refresh, 300); });
+    socket.on('graphic_command', d => { if (d && String(d.court) === CFG.court && !CFG.preview) applyState(d.state || {}); });
+}
+
+// ---------- Editor preview ----------
+window.addEventListener('message', ev => {
+    const msg = ev.data;
+    if (typeof msg === 'string'){
+        if (['play', 'show', 'in'].includes(msg)) window.play();
+        if (['stop', 'hide', 'out'].includes(msg)) window.stop();
+        return;
+    }
+    if (!msg || typeof msg !== 'object' || ev.origin !== location.origin) return;
+    if (msg.logo) CFG.logo = msg.logo;   // an image chosen in the editor, not saved yet
+    if (msg.style) applyStyle(msg.style);
+    if (msg.kind && KINDS.includes(msg.kind) && CFG.preview){
+        KINDS.forEach(k => k !== msg.kind && hide(k, { instant: true }));
+        CFG.preview = msg.kind;
+        show(msg.kind, { instant: true });
+    }
+    const k = CFG.preview || single();
+    if (msg.cmd === 'replay'){ hide(k, { instant: true }); setTimeout(() => show(k), 60); }
+    if (msg.cmd === 'out'){
+        hide(k);
+        // The preview always comes back so there is something to look at
+        if (CFG.preview) setTimeout(() => { if (CFG.preview === k) show(k); }, 1100 * Number(style.speed) / 100 + 900);
+    }
+});
+
+applyStyle(style);
+(document.fonts ? document.fonts.ready : Promise.resolve()).then(() => renderAll());
+if (CFG.preview) show(CFG.preview, { instant: true });
+else if (CFG.autoplay) setTimeout(() => show(single()), 300);
+else if (CFG.court) setTimeout(() => applyState(CFG.state || {}), 300);
+</script>
+</body>
+</html>

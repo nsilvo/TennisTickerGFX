@@ -660,6 +660,22 @@ class XMLCacheManager:
                 print(f"Error reading media '{name}': {e}")
                 return None
 
+    def delete_media(self, name):
+        ph = "?" if self.param_style == 'sqlite' else "%s"
+        with self.db_lock:
+            cursor = self.conn.cursor()
+            try:
+                cursor.execute(f"DELETE FROM media_files WHERE name={ph}", (name,))
+                self.conn.commit()
+                return True
+            except Exception as e:
+                print(f"Error deleting media '{name}': {e}")
+                try:
+                    self.conn.rollback()
+                except Exception:
+                    pass
+                return False
+
     def get_media_version(self, name):
         """updated_at for a stored file (cheap: no image data), or None."""
         ph = "?" if self.param_style == 'sqlite' else "%s"
@@ -2163,8 +2179,11 @@ def _hex_to_rgb(hex_color, fallback=(0, 0, 0)):
         return fallback
 
 
-def get_bug_style():
-    """Bug appearance settings merged over defaults, plus derived CSS values."""
+def get_bug_style(overrides=None):
+    """
+    Bug appearance settings merged over defaults, plus derived CSS values.
+    overrides: unsaved values from the editor's live preview (validated like saved ones).
+    """
     style = dict(DEFAULT_BUG_STYLE)
     if manager:
         raw = manager.get_setting(BUG_STYLE_SETTING_KEY)
@@ -2174,6 +2193,8 @@ def get_bug_style():
                 style.update({k: v for k, v in saved.items() if k in DEFAULT_BUG_STYLE})
             except (ValueError, TypeError) as e:
                 print(f"Ignoring invalid saved bug style: {e}")
+    if isinstance(overrides, dict):
+        style.update({k: v for k, v in overrides.items() if k in DEFAULT_BUG_STYLE})
 
     # Coercion / clamping
     try:
@@ -2321,6 +2342,145 @@ def save_bug_logo_upload(uploaded_file):
         return False, "Could not save the logo - check the server logs."
     return True, "Saved bug logo image."
 
+
+# ====================================================================
+# Match graphics: bumper, score card, winner (edited via /caspar/gfx/editor)
+# ====================================================================
+
+GFX_STYLE_SETTING_KEY = "gfx_style"
+GFX_BUMPER_MEDIA_NAME = "gfx_bumper"
+GFX_KINDS = ("bumper", "scorecard", "winner")
+GFX_FONTS = {
+    # key: (CSS family, Google Fonts family or None)
+    "oswald": ("'Oswald', 'Arial Narrow', sans-serif", "Oswald:wght@500;600;700"),
+    "bebas": ("'Bebas Neue', 'Arial Narrow', sans-serif", "Bebas+Neue"),
+    "barlow": ("'Barlow Condensed', 'Arial Narrow', sans-serif", "Barlow+Condensed:wght@500;600;700"),
+    "anton": ("'Anton', 'Arial Narrow', sans-serif", "Anton"),
+    "system": ("system-ui, -apple-system, 'Segoe UI', sans-serif", None),
+}
+
+DEFAULT_GFX_STYLE = {
+    "panel_color": "#0b1a3c",     # the two sliding sides
+    "panel_opacity": 100,         # percent
+    "accent_color": "#2f63e0",    # the bars along the outer edges
+    "text_color": "#ffffff",      # names, scores
+    "sub_text_color": "#ffffff",  # match name, set headers, "WINNER"
+    "font": "oswald",
+    "uppercase": True,
+    "width": 1500,                # px on the 1920x1080 canvas
+    "height": 120,                # px, bumper and winner panels
+    "bottom": 90,                 # px from the bottom of the screen
+    "split": 50,                  # percent: where the two sides meet
+    "step": 14,                   # px the right side sits higher than the left
+    "bar": 8,                     # px accent bar thickness (0 = none)
+    "logo_height": 64,            # px
+    "name_size": 40,              # px
+    "speed": 100,                 # percent of the normal animation time
+    "show_flags": False,
+    "winner_score": False,        # final score beside the winner's name
+    "scorecard_logo": True,       # logo at the left of the score card
+}
+GFX_INT_LIMITS = {
+    "panel_opacity": (0, 100), "width": (600, 1880), "height": (60, 300), "bottom": (0, 900),
+    "split": (25, 75), "step": (0, 80), "bar": (0, 40), "logo_height": (20, 200),
+    "name_size": (16, 90), "speed": (25, 400),
+}
+GFX_COLOUR_KEYS = ("panel_color", "accent_color", "text_color", "sub_text_color")
+GFX_BOOL_KEYS = ("uppercase", "show_flags", "winner_score", "scorecard_logo")
+
+
+def _clean_gfx_style(values):
+    """Merge values over the defaults, clamping numbers and dropping invalid colours/fonts."""
+    style = dict(DEFAULT_GFX_STYLE)
+    for key, value in (values or {}).items():
+        if key not in DEFAULT_GFX_STYLE:
+            continue
+        if key in GFX_INT_LIMITS:
+            try:
+                lo, hi = GFX_INT_LIMITS[key]
+                style[key] = max(lo, min(hi, int(value)))
+            except (TypeError, ValueError):
+                pass
+        elif key in GFX_COLOUR_KEYS:
+            if HEX_COLOR_PATTERN.match(str(value)):
+                style[key] = str(value)
+        elif key in GFX_BOOL_KEYS:
+            style[key] = value in (True, 1, "1", "on", "true")
+        elif key == "font" and value in GFX_FONTS:
+            style[key] = value
+    return style
+
+
+def get_gfx_style(overrides=None):
+    """Saved graphics style (plus unsaved preview overrides), with the font's CSS family."""
+    saved = {}
+    if manager:
+        raw = manager.get_setting(GFX_STYLE_SETTING_KEY)
+        if raw:
+            try:
+                saved = json.loads(raw) or {}
+            except (ValueError, TypeError) as e:
+                print(f"Ignoring invalid saved graphics style: {e}")
+    if isinstance(overrides, dict):
+        saved = {**saved, **overrides}
+    return _clean_gfx_style(saved)
+
+
+def gfx_fonts_url():
+    """One Google Fonts stylesheet for every font choice, so the live preview can switch instantly."""
+    families = "&".join(f"family={g}" for _, g in GFX_FONTS.values() if g)
+    return f"https://fonts.googleapis.com/css2?{families}&display=block"
+
+
+def save_gfx_style_from_form(form):
+    if not manager:
+        return False, "Graphics style can only be saved while the scraper manager is running."
+    values = {k: form.get(k) for k in DEFAULT_GFX_STYLE if k not in GFX_BOOL_KEYS}
+    values.update({k: bool(form.get(k)) for k in GFX_BOOL_KEYS})
+    for key in GFX_COLOUR_KEYS:
+        if not HEX_COLOR_PATTERN.match(str(values.get(key) or '')):
+            return False, f"{key.replace('_', ' ').capitalize()} must be a hex colour like #0b1a3c."
+    manager.save_setting(GFX_STYLE_SETTING_KEY, json.dumps(_clean_gfx_style(values)))
+    return True, "Graphics style saved - open graphics pick it up on their next show."
+
+
+def get_gfx_bumper_url():
+    """The uploaded bumper image (logo for bumper, score card and winner); falls back to the bug logo."""
+    if manager:
+        version = manager.get_media_version(GFX_BUMPER_MEDIA_NAME)
+        if version:
+            return url_for("media_file", name=GFX_BUMPER_MEDIA_NAME, v=version)
+    return get_bug_logo_url()
+
+
+def save_gfx_bumper_upload(uploaded_file):
+    if not manager:
+        return False, "Image uploads need the scraper manager to be running."
+    if uploaded_file is None or not uploaded_file.filename:
+        return False, "Choose an image to upload."
+    payload = uploaded_file.read(BUG_LOGO_MAX_BYTES + 1)
+    if not payload:
+        return False, "That file is empty."
+    if len(payload) > BUG_LOGO_MAX_BYTES:
+        return False, "The image must be 5 MB or smaller."
+    content_type = _image_type(payload)
+    if not content_type:
+        return False, "The image must be a PNG, JPG, GIF or WEBP."
+    if not manager.save_media(GFX_BUMPER_MEDIA_NAME, content_type, payload):
+        return False, "Could not save the image - check the server logs."
+    return True, "Saved the bumper image."
+
+
+# A made-up match for previews when no court is chosen (or the court has no match)
+SAMPLE_MATCH = {
+    "matchid": "sample", "court": "Court 1", "matchname": "Mens Singles - Group A - Round 2",
+    "tname": "Sample Tournament", "matchstatus": "IN PROGRESS", "sample": True,
+    "player1": "TAYLOR, Alex", "player2": "MORGAN, Sam",
+    "player1_full": "TAYLOR, Alex (GBR)", "player2_full": "MORGAN, Sam (GBR)",
+    "set1_p1": "6", "set1_p2": "4", "set1_tb": "", "set2_p1": "4", "set2_p2": "3", "set2_tb": "",
+    "sets_played_count": 2, "game1": "30", "game2": "15", "player2serve": "1",
+    "winner": "", "winner_name": "",
+}
 
 @app.route('/media/<name>', methods=['GET'])
 def media_file(name):
@@ -7262,13 +7422,22 @@ def caspar_bug():
     # auto_single_live=True, fallback_any=False for bug
     match_data = resolve_match(matchid=matchid, court=court, auto_single_live=True, fallback_any=False)
     bug_logo_url = get_bug_logo_url()
+    # Editor preview: a sample match when there is nothing to show, and unsaved style values
+    if request.args.get("sample") == "1" and (not match_data or match_data.get("winner_name")):
+        match_data = dict(SAMPLE_MATCH)
+    overrides = None
+    if request.args.get("style"):
+        try:
+            overrides = json.loads(request.args["style"])
+        except (ValueError, TypeError):
+            overrides = None
 
     return render_template(
         "caspar_bug.html",
         match_data=match_data,
         debug_mode=debug_mode,
         bug_logo_url=bug_logo_url,
-        bug_style=get_bug_style(),
+        bug_style=get_bug_style(overrides),
         bug_court=str(court or (match_data or {}).get("court") or '').strip()
     )
 
@@ -7312,6 +7481,120 @@ def bug_editor():
     return response
 
 
+def court_match_list(court):
+    """Every cached match on a court (full court name, else its number)."""
+    if manager is None or not str(court or '').strip():
+        return []
+    all_matches = manager.get_latest_data()
+    token = str(court).strip().lower()
+    found = [x for x in all_matches if str(x.get("court") or '').strip().lower() == token]
+    number = normalize_court_number(court)
+    if not found and number:
+        found = [x for x in all_matches if normalize_court_number(x.get("court")) == number]
+    return found
+
+
+def bumper_match(ms, current):
+    """
+    The match a bumper introduces: the court's current match until it has finished,
+    then the next one due on (staged first, then by scheduled time).
+    """
+    if current and classify_match_status(current) != "COMPLETED" and not current.get("winner_name"):
+        return current
+    upcoming = [x for x in ms if classify_match_status(x) == "UPCOMING" and not x.get("winner_name")]
+    upcoming.sort(key=lambda x: (not x.get("staged"), str(x.get("schedule_date") or ""),
+                                 str(x.get("schedtime") or "") or "99:99"))
+    return upcoming[0] if upcoming else current
+
+
+def gfx_matches(court=None, matchid=None):
+    """{"current": match for the score card / winner, "next": match for the bumper}."""
+    if matchid:
+        m = resolve_match(matchid=matchid)
+        return {"current": m, "next": m}
+    ms = court_match_list(court)
+    current = pick_court_match(ms) if ms else None
+    return {"current": current, "next": bumper_match(ms, current)}
+
+
+@app.route('/api/v1/court/<path:court>/gfx', methods=['GET'])
+def court_gfx_data(court):
+    """Data for the match graphics on a court: current match (score card, winner) and bumper match."""
+    return jsonify(gfx_matches(court=court, matchid=request.args.get("matchid")))
+
+
+@app.route('/caspar/gfx/', methods=['GET'])
+def caspar_gfx():
+    """
+    Match bumper, score card and winner graphics for CasparCG / vMix (1920x1080, transparent).
+      ?court=1                 follow a court (show/hide via /api/v1/graphics/<court>/<graphic>/show)
+      ?graphic=bumper          a single graphic, for CasparCG play()/stop() (or ?play=1 to show on load)
+      ?matchid=123             a specific match instead of the court's
+      ?preview=bumper&sample=1 editor preview: shown at once, sample match if there is no data
+    """
+    court = (request.args.get("court") or '').strip()
+    matchid = (request.args.get("matchid") or '').strip()
+    graphic = (request.args.get("graphic") or '').strip().lower()
+    preview = (request.args.get("preview") or '').strip().lower()
+    data = gfx_matches(court=court, matchid=matchid) if (court or matchid) else {"current": None, "next": None}
+    overrides = None
+    if request.args.get("style"):
+        try:
+            overrides = json.loads(request.args["style"])
+        except (ValueError, TypeError):
+            overrides = None
+    response = make_response(render_template(
+        "caspar_gfx.html",
+        court=court, matchid=matchid,
+        graphic=graphic if graphic in GFX_KINDS else "",
+        preview=preview if preview in GFX_KINDS else "",
+        sample=request.args.get("sample") == "1",
+        autoplay=request.args.get("play") == "1",
+        debug_mode=request.args.get("debug", "0") == "1",
+        data=data, sample_match=SAMPLE_MATCH,
+        style=get_gfx_style(overrides), fonts=GFX_FONTS, fonts_url=gfx_fonts_url(),
+        logo_url=get_gfx_bumper_url(),
+        graphics_state=get_graphics_state(court) if court else {},
+    ))
+    response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
+    return response
+
+
+@app.route('/caspar/gfx/editor', methods=['GET', 'POST'])
+@admin_required
+def gfx_editor():
+    """Look of the bumper, score card and winner graphics, and the bumper image, with a live preview."""
+    message = error = None
+    if request.method == 'POST':
+        action = request.form.get('form_name') or ''
+        if not manager:
+            error = "Database not ready yet - try again shortly."
+        elif action == 'reset':
+            manager.save_setting(GFX_STYLE_SETTING_KEY, "")
+            message = "Graphics style reset to defaults."
+        elif action == 'remove_image':
+            manager.delete_media(GFX_BUMPER_MEDIA_NAME)
+            message = "Bumper image removed - the graphics use the bug logo instead."
+        else:
+            ok, msg = save_gfx_style_from_form(request.form)
+            message, error = (msg, None) if ok else (None, msg)
+            upload = request.files.get('bumper_image')
+            if ok and upload and upload.filename:
+                ok, msg = save_gfx_bumper_upload(upload)
+                message, error = (f"{message} {msg}", None) if ok else (None, msg)
+
+    courts = sorted({str(m.get("court") or '').strip() for m in (manager.get_latest_data() if manager else [])} - {''})
+    has_image = bool(manager and manager.get_media_version(GFX_BUMPER_MEDIA_NAME))
+    response = make_response(render_template(
+        'gfx_editor.html', style=get_gfx_style(), fonts=GFX_FONTS, courts=courts,
+        logo_url=get_gfx_bumper_url(), has_image=has_image,
+        preview_court=(request.args.get("court") or '').strip(),
+        message=message, error=error,
+    ))
+    response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
+    return response
+
+
 @app.route('/caspar/scoreboard/', methods=['GET'])
 def caspar_scoreboard():
     """
@@ -7338,15 +7621,17 @@ def caspar_scoreboard():
 # Per-court graphics page + show/hide control API
 # ====================================================================
 
-GRAPHIC_NAMES = ("bug", "lower_third", "winner")
+GRAPHIC_NAMES = ("bug", "lower_third", "winner", "bumper", "scorecard")
 GRAPHIC_ACTIONS = ("show", "hide")
-GRAPHICS_DEFAULT = {"bug": True, "lower_third": False, "winner": False}
+GRAPHICS_DEFAULT = {"bug": True, "lower_third": False, "winner": False, "bumper": False, "scorecard": False}
+# These share the bottom centre of the screen: showing one takes the others off
+GRAPHICS_BOTTOM = ("lower_third", "winner", "bumper", "scorecard")
 GRAPHICS_STATE = {}  # court -> {graphic: visible}
 
 
 def get_graphics_state(court):
     with state_lock:
-        return dict(GRAPHICS_STATE.get(court, GRAPHICS_DEFAULT))
+        return {**GRAPHICS_DEFAULT, **GRAPHICS_STATE.get(court, GRAPHICS_DEFAULT)}
 
 
 @app.route('/api/v1/graphics/<path:court>/<graphic>/<action>', methods=['GET', 'POST'])
@@ -7354,7 +7639,8 @@ def graphics_command(court, graphic, action):
     """
     Show/hide a graphic on a court's graphics page (/caspar/court/).
     GET or POST e.g. /api/v1/graphics/LTA-OC-1/lower_third/show
-    Graphics: bug, lower_third, winner. Actions: show, hide.
+    Graphics: bug, lower_third, winner, bumper, scorecard. Actions: show, hide.
+    Showing a bottom-centre graphic (lower third, winner, bumper, score card) hides the others.
     """
     court = str(court).strip()
     graphic = graphic.strip().lower()
@@ -7368,7 +7654,9 @@ def graphics_command(court, graphic, action):
         return jsonify({"error": "Court is required."}), 400
 
     with state_lock:
-        state = dict(GRAPHICS_STATE.get(court, GRAPHICS_DEFAULT))
+        state = {**GRAPHICS_DEFAULT, **GRAPHICS_STATE.get(court, GRAPHICS_DEFAULT)}
+        if action == "show" and graphic in GRAPHICS_BOTTOM:
+            state.update({g: False for g in GRAPHICS_BOTTOM})
         state[graphic] = (action == "show")
         GRAPHICS_STATE[court] = state
 

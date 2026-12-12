@@ -1,7 +1,8 @@
 <!--
 File: templates/caspar_court.html
 Description: Single CasparCG/vMix overlay page per court - score bug, lower-third
-             (names + flags) and winner graphic, controlled via /api/v1/graphics/.
+             (names + flags), and the match bumper, score card and winner graphics
+             (caspar_gfx.html), controlled via /api/v1/graphics/.
 Author: Nathan Silveston
 Contact: nathan@nkpa.co.uk | +44 7515 018048
 Copyright (c) 2025 Nathan Silveston. All rights reserved.
@@ -33,8 +34,8 @@ body.debug-mode { background: #000; }
 
 #canvas { position: absolute; width: 1920px; height: 1080px; top: 0; left: 0; background: transparent; pointer-events: none; }
 
-/* The score bug renders inside its own page (positioning/colours from the bug editor) */
-#bug-frame { position: absolute; inset: 0; width: 1920px; height: 1080px; border: 0; background: transparent; }
+/* The score bug and the match graphics render inside their own pages (looks from their editors) */
+#bug-frame, #gfx-frame { position: absolute; inset: 0; width: 1920px; height: 1080px; border: 0; background: transparent; }
 
 /* ---------- Lower third: names + flags, bottom centre ---------- */
 #lower-third {
@@ -64,27 +65,6 @@ body.debug-mode { background: #000; }
     text-align: center; padding: 6px 12px; white-space: nowrap;
 }
 
-/* ---------- Winner graphic: bottom centre banner ---------- */
-#winner-gfx {
-    position: absolute; bottom: 120px; left: 50%; transform: translateX(-50%);
-    display: flex; flex-direction: column; align-items: center;
-    box-shadow: 0 10px 28px rgba(0,0,0,0.45);
-    opacity: 0; clip-path: inset(0 50% 0 50%);
-    transition: clip-path 0.55s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.3s ease;
-}
-#winner-gfx.visible { opacity: 1; clip-path: inset(0 0 0 0); }
-
-.win-tab {
-    background: var(--navy); color: var(--on-navy); align-self: stretch;
-    font-size: 24px; font-weight: 800; letter-spacing: 0.22em; text-transform: uppercase;
-    text-align: center; padding: 8px 30px;
-}
-.win-body { background: var(--strip); display: flex; align-items: center; gap: 16px; padding: 16px 40px; }
-.win-name { font-size: 34px; font-weight: 800; color: var(--ink); text-transform: uppercase; white-space: nowrap; }
-.win-flags { display: flex; gap: 6px; font-size: 32px; line-height: 1; }
-.win-score { background: var(--navy); color: var(--on-navy); align-self: stretch;
-    font-size: 19px; font-weight: 700; letter-spacing: 0.1em; text-align: center; padding: 7px 12px; }
-
 #debug-note { position: absolute; top: 12px; left: 12px; color: #0f0; font: 13px monospace; display: none; }
 body.debug-mode #debug-note { display: block; }
 </style>
@@ -109,14 +89,8 @@ body.debug-mode #debug-note { display: block; }
         <div class="lt-sub" id="lt-sub"></div>
     </div>
 
-    <div id="winner-gfx">
-        <div class="win-tab">Winner</div>
-        <div class="win-body">
-            <span class="win-flags" id="win-flags"></span>
-            <span class="win-name" id="win-name">—</span>
-        </div>
-        <div class="win-score" id="win-score"></div>
-    </div>
+    <!-- Bumper, score card and winner: follow this court's show/hide commands themselves -->
+    <iframe id="gfx-frame" src="/caspar/gfx/?court={{ court | urlencode }}"></iframe>
 
     <div id="debug-note">court graphics: <span id="dbg-court"></span> | <span id="dbg-state"></span></div>
 </div>
@@ -174,17 +148,6 @@ function flagsHTML(entries){
     return entries.filter(p => p.country)
         .map(p => `<span class="flag-icon flag-icon-${esc(toISO2(p.country))}"></span>`).join('');
 }
-function scoreLine(m){
-    const played = Number(m.sets_played_count) || 0;
-    const parts = [];
-    for (let i = 1; i <= played; i++){
-        const a = parseInt(m[`set${i}_p1`], 10) || 0;
-        const b = parseInt(m[`set${i}_p2`], 10) || 0;
-        if (a === 0 && b === 0) continue;
-        parts.push(`${a}-${b}`);
-    }
-    return parts.join('  ');
-}
 
 function renderData(){
     if (!match) return;
@@ -199,15 +162,6 @@ function renderData(){
     document.getElementById('lt-flags-1').innerHTML = flagsHTML(s1);
     document.getElementById('lt-flags-2').innerHTML = flagsHTML(s2);
     document.getElementById('lt-sub').textContent = [match.tname, match.court].filter(Boolean).join('  ·  ').toUpperCase();
-
-    // Winner graphic
-    const winCode = String(match.winner || '').trim();
-    const winSide = winCode === '1' ? s1 : winCode === '2' ? s2 : null;
-    if (winSide){
-        document.getElementById('win-name').textContent = sideName(winSide).toUpperCase();
-        document.getElementById('win-flags').innerHTML = flagsHTML(winSide);
-        document.getElementById('win-score').textContent = scoreLine(match) || (match.matchname || '');
-    }
 }
 
 // ---------- Visibility control ----------
@@ -219,7 +173,8 @@ function setVisible(id, on){
     if (el.classList.contains('visible') !== on) el.classList.toggle('visible', on);
 }
 function applyState(){
-    const wantBug = !!gfxState.bug;
+    // The bug steps aside while a bumper, score card or winner graphic is on screen
+    const wantBug = !!gfxState.bug && !(gfxState.bumper || gfxState.scorecard || gfxState.winner);
     if (wantBug !== bugShown){
         try {
             document.getElementById('bug-frame').contentWindow.postMessage(wantBug ? 'show' : 'hide', '*');
@@ -227,7 +182,6 @@ function applyState(){
         } catch(e){}
     }
     setVisible('lower-third', !!gfxState.lower_third);
-    setVisible('winner-gfx', !!gfxState.winner);
     document.getElementById('dbg-state').textContent = JSON.stringify(gfxState);
 }
 

@@ -178,6 +178,11 @@ async function build(){
         rows += rowHTML('All graphics (overlay page)', `${ORIGIN}/caspar/court/?court=${enc}`);
         rows += rowHTML('Lower third show / hide', `${ORIGIN}/api/v1/graphics/${enc}/lower_third/show`);
         rows += rowHTML('Winner show / hide', `${ORIGIN}/api/v1/graphics/${enc}/winner/show`);
+        rows += rowHTML('Match bumper show / hide', `${ORIGIN}/api/v1/graphics/${enc}/bumper/show`);
+        rows += rowHTML('Score card show / hide', `${ORIGIN}/api/v1/graphics/${enc}/scorecard/show`);
+        rows += rowHTML('Bumper only (CasparCG play / stop)', `${ORIGIN}/caspar/gfx/?court=${enc}&graphic=bumper`);
+        rows += rowHTML('Score card only (CasparCG play / stop)', `${ORIGIN}/caspar/gfx/?court=${enc}&graphic=scorecard`);
+        rows += rowHTML('Winner only (CasparCG play / stop)', `${ORIGIN}/caspar/gfx/?court=${enc}&graphic=winner`);
         rows += rowHTML('Bug show / hide', `${ORIGIN}/api/v1/graphics/${enc}/bug/show`);
         if (m) {
             rows += rowHTML('Current match (JSON)', `${ORIGIN}/api/v1/match/${encodeURIComponent(m.matchid)}`);
