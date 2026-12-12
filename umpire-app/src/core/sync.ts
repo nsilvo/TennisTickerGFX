@@ -5,6 +5,9 @@
  *  - resends anything the server reports missing (or lost, after a server restore),
  *  - keeps the scoring lease alive between points (empty batch = heartbeat),
  *  - checks after every sync that the server's score matches the device's score.
+ * The server is the authority: when its score differs and this device has nothing left to send,
+ * the device takes the server's score; when the referee has reset the match, the device wipes
+ * its copy.
  */
 import type { EventData } from '../engine/actions';
 import { Api, ApiResult, NetworkError } from './api';
@@ -22,6 +25,8 @@ export interface SyncStatus {
   syncing: boolean;
 }
 
+export const RESET_MESSAGE = 'The referee reset this match on the server, so this phone\'s copy was cleared.';
+
 const HEARTBEAT_MS = 30_000;         // lease lasts 120 s on the server
 const MAX_BACKOFF_MS = 30_000;
 
@@ -36,6 +41,10 @@ export class SyncEngine {
   private failures = 0;
   private stopped = true;
   private lastBeat = new Map<string, number>();
+  /** Server hashes we already tried to adopt (so a score that can't be rebuilt isn't retried every beat). */
+  private adoptTried = new Map<string, string>();
+  /** Set by the app: replace this device's score with the server's (true when it worked). */
+  adoptServer: ((matchid: string) => Promise<boolean>) | null = null;
 
   constructor(private api: Api, private store: Store, private p: Platform) {
     api.onReachable = (ok, message) => {
@@ -138,6 +147,7 @@ export class SyncEngine {
       const extra = (await this.p.status?.().catch(() => ({}))) || {};
       const body = {
         events: batch.map(e => ({ id: e.id, seq: e.seq, type: e.type, data: e.data, at: new Date(e.at).toISOString() })),
+        epoch: m.epoch,
         status: { ...extra, queue: await this.store.pendingCount(), app_version: this.p.deviceInfo.app_version },
       };
       await this.store.bumpAttempts(batch.map(e => e.id));
@@ -155,6 +165,11 @@ export class SyncEngine {
     const acct = this.api.account!;
     if (res.status === 401) {
       await this.store.updateMatch(m.matchid, { last_error: d.error || 'Signed out' });
+      return false;
+    }
+    if (typeof d.epoch === 'number' && d.epoch > m.epoch) {
+      // The referee reset the match: the server's (empty) record wins over anything held here
+      await this.store.resetLocal(m.matchid, d.epoch, RESET_MESSAGE);
       return false;
     }
     if (!Array.isArray(d.accepted) && !Array.isArray(d.rejected)) {
@@ -190,6 +205,13 @@ export class SyncEngine {
     if (blocked) fields.blocked = JSON.stringify(blocked);
     if (!left.length && !blocked && now) fields.agree = scoresAgree(now, d) ? 1 : 0;
     await this.store.updateMatch(m.matchid, fields);
+    if (fields.agree === 0 && d.hash && this.adoptServer && this.adoptTried.get(m.matchid) !== d.hash) {
+      // Everything here has reached the server and the scores still differ: the server's wins
+      this.adoptTried.set(m.matchid, d.hash);
+      if (await this.adoptServer(m.matchid).catch(() => false)) {
+        await this.store.updateMatch(m.matchid, { last_error: 'This phone\'s score differed from the server\'s, so it now shows the server\'s score.' });
+      }
+    }
     return !blocked && (left.length > 0 || requeued > 0) && (acked.length > 0 || requeued > 0);
   }
 

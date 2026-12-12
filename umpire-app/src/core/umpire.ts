@@ -6,7 +6,7 @@ import type { EventData, EventType } from '../engine/actions';
 import { Api, ApiError, apiError, NetworkError, parseEnrolLink } from './api';
 import type { Platform } from './platform';
 import { LocalMatch, MatchCard, Store } from './store';
-import { SyncEngine } from './sync';
+import { RESET_MESSAGE, SyncEngine } from './sync';
 
 export interface StartOptions {
   preset: string;
@@ -34,6 +34,7 @@ export class Umpire {
     this.api = new Api(p);
     this.store = new Store(p);
     this.sync = new SyncEngine(this.api, this.store, p);
+    this.sync.adoptServer = matchid => this.adoptServer(matchid);
     this.api.onSignedOut = reason => {
       // Tokens no longer work: keep every unsent point on the device, ask for the PIN again
       this.signedOutReason = reason;
@@ -95,6 +96,11 @@ export class Umpire {
   async open(card: MatchCard, opts: { takeover?: boolean; force?: boolean } = {}): Promise<OpenResult> {
     await this.store.saveCard(card);
     let match = (await this.store.getMatch(card.matchid))!;
+    if ((card.epoch || 0) > match.epoch) {
+      // The referee reset this match since this device last had it: the old copy goes
+      await this.store.resetLocal(card.matchid, card.epoch || 0, RESET_MESSAGE);
+      match = (await this.store.getMatch(card.matchid))!;
+    }
     if (match.state) {
       if (match.blocked?.code === 'leased' && (opts.takeover || opts.force)) {
         await this.claimLease(card.matchid, opts);
@@ -133,7 +139,7 @@ export class Umpire {
       const events = res.data.events as any[];
       for (const e of events) {
         if (SKIP_ON_REPLAY.has(e.action) || e.result !== 'ok') continue;
-        if (e.action === 'stop') { log.length = 0; continue; }
+        if (e.action === 'stop' || e.action === 'reset') { log.length = 0; continue; }
         if (e.action === 'resync') return { ok: false, reason: 'The score was taken from TennisTicker part-way through.' };
         log.push({ type: e.action as EventType, data: e.data || {} });
       }
@@ -161,6 +167,30 @@ export class Umpire {
 
   score(matchid: string, type: EventType, data: EventData = {}) {
     return this.sync.score(matchid, type, data);
+  }
+
+  /**
+   * The server's score differs from this device's and nothing is waiting to be sent: take the
+   * server's. If its log can't be replayed exactly here, keep this device's score (the screen
+   * then shows the mismatch for the umpire to sort out).
+   */
+  async adoptServer(matchid: string): Promise<boolean> {
+    const before = await this.store.getMatch(matchid);
+    if (!before?.state) return false;
+    try {
+      if ((await this.rebuildFromServer(matchid)).ok) return true;
+    } catch (e) {
+      if (!(e instanceof NetworkError || e instanceof ApiError)) throw e;
+    }
+    await this.store.updateMatch(matchid, { state: JSON.stringify(before.state), hash: before.hash, agree: 0 });
+    return false;
+  }
+
+  /** Referee: start this match's scoring again on the server. Every device's copy is wiped. */
+  async resetOnServer(matchid: string) {
+    const res = await this.api.call('POST', `/matches/${encodeURIComponent(matchid)}/reset`, {});
+    if (res.status !== 200) throw apiError(res);
+    await this.store.resetLocal(matchid, Number(res.data?.epoch) || 0, 'You reset this match. Set it up to start scoring again.');
   }
 
   /**

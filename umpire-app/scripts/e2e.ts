@@ -183,6 +183,39 @@ async function main() {
   const ma2 = (await a.store.getMatch(MATCH))!;
   check('old device: discard -> matches server again', ma2.hash === (await serverHash(b)) && !(await a.store.pendingCount(MATCH)), ma2.hash);
 
+  // ---- the server is the authority ---------------------------------------------------------
+  // A device whose score has drifted from the server's (nothing left to send) takes the server's
+  const good = (await b.store.getMatch(MATCH))!;
+  const drifted = JSON.parse(JSON.stringify(good.state));
+  drifted.server = drifted.server === 1 ? 2 : 1;
+  await b.store.updateMatch(MATCH, { state: JSON.stringify(drifted), hash: 'drifted' });
+  await b.sync.syncMatch(MATCH, { force: true });
+  const mb2 = (await b.store.getMatch(MATCH))!;
+  check('drifted device takes the server score', mb2.hash === (await serverHash(b)) && mb2.hash === good.hash, mb2.hash);
+
+  // ---- referee reset: wipes the server's scoring and every phone's copy ----------------------
+  await a.store.addNote(MATCH, 'let');
+  let umpErr = '';
+  await a.resetOnServer(MATCH).catch(e => { umpErr = e.code || String(e); });
+  check('reset: refused for an umpire', umpErr === 'not_referee', umpErr);
+  await b.resetOnServer(MATCH);
+  const rb = (await b.store.getMatch(MATCH))!;
+  check('reset: referee device cleared, epoch 1', !rb.state && rb.epoch === 1 && !(await b.store.events(MATCH)).length, rb);
+  check('reset: server has no score', (await serverHash(b)) === '');
+  await a.score(MATCH, 'point', { side: 1 });           // the old phone still has its copy
+  a.sync.kick();
+  await sleep(2500);
+  const ra = (await a.store.getMatch(MATCH))!;
+  check('reset: old phone wiped on its next sync', !ra.state && ra.epoch === 1 && !(await a.store.events(MATCH)).length
+        && !(await a.store.notes(MATCH)).length && !(await a.store.pendingCount(MATCH)), ra);
+  check('reset: old phone\'s point not applied', (await serverHash(b)) === '');
+  await b.start(MATCH, { preset: 'tennis_bo3', firstServer: 2, warmup: false });
+  await play(b, 12);
+  const rb2 = await waitSynced(b);
+  check('reset: match scored again from 0-0', rb2?.agree === true && rb2.state!.log.length > 0, rb2?.agree);
+  const cardA = (await a.serverMatches(false)).find(c => c.matchid === MATCH);
+  check('reset: match list carries the epoch', cardA?.epoch === 1, cardA?.epoch);
+
   a.sync.stop(); b.sync.stop();
   console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
   process.exit(fails ? 1 : 0);

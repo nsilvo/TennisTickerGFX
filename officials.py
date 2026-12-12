@@ -180,6 +180,7 @@ class OfficialsStore:
                 result TEXT
             )""",
             "CREATE INDEX IF NOT EXISTS idx_scoring_events_match ON scoring_events (matchid, srv_seq)",
+            "CREATE INDEX IF NOT EXISTS idx_scoring_events_action ON scoring_events (action, matchid)",
         ]
         with self.m.db_lock:
             cur = self.m.conn.cursor()
@@ -662,8 +663,10 @@ class OfficialsStore:
         What the server holds from one device for one match: acked_through = highest client seq N
         with every seq 1..N received; missing = gaps below the highest seq received (the app resends).
         """
+        # A referee reset starts the match again: devices number their events from 1 after it
+        since = self.reset_info(matchid)["since"]
         rows = self._exec("SELECT client_seq FROM scoring_events WHERE device_id=? AND matchid=? "
-                          "AND client_seq IS NOT NULL", (device_id, str(matchid)), fetch="all")
+                          "AND client_seq IS NOT NULL AND srv_seq>?", (device_id, str(matchid), since), fetch="all")
         seqs = {r["client_seq"] for r in rows if r.get("client_seq") is not None and r["client_seq"] > 0}
         top = max(seqs) if seqs else 0
         acked = 0
@@ -671,6 +674,21 @@ class OfficialsStore:
             acked += 1
         missing = [s for s in range(acked + 1, top) if s not in seqs][:200]
         return {"acked_through": acked, "highest": top, "missing": missing}
+
+    # ---- referee resets -----------------------------------------------------------
+    # A reset is an event in the match's audit log. The number of resets is the match's "epoch":
+    # apps keep the epoch their copy belongs to and wipe that copy when the server's is higher.
+    def reset_info(self, matchid):
+        """{"epoch": resets so far, "since": srv_seq of the last reset (0 if none)}."""
+        row = self._exec("SELECT COUNT(*) AS n, COALESCE(MAX(srv_seq), 0) AS since FROM scoring_events "
+                         "WHERE matchid=? AND action='reset' AND result='ok'", (str(matchid),), fetch="one") or {}
+        return {"epoch": int(row.get("n") or 0), "since": int(row.get("since") or 0)}
+
+    def reset_epochs(self):
+        """{matchid: epoch} for every match that has been reset (for the match list)."""
+        rows = self._exec("SELECT matchid, COUNT(*) AS n FROM scoring_events WHERE action='reset' AND result='ok' "
+                          "GROUP BY matchid", fetch="all") or []
+        return {str(r["matchid"]): int(r["n"]) for r in rows}
 
     def device_signing_key(self, device_id):
         row = self._exec("SELECT signing_key FROM official_devices WHERE id=?", (device_id,), fetch="one")

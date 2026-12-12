@@ -106,6 +106,7 @@ export default function Scoring() {
   if (!state) {
     return (
       <View style={st.center}>
+        {match.lastError ? <Text style={[st.muted, { fontWeight: '700', color: C.ink }]}>{match.lastError}</Text> : null}
         <Text style={st.muted}>This match has not been started on this phone.</Text>
         <Button title="Set up match" onPress={() => router.replace(`/match/${encodeURIComponent(matchid)}/setup`)} />
       </View>
@@ -423,6 +424,15 @@ export default function Scoring() {
           <Button title="Matches" variant="secondary" style={{ flex: 1, marginTop: 10 }} onPress={() => router.back()} />
         </View>
       </View>
+      {['referee', 'admin'].includes(umpire.account?.official.role || '') ? (
+        <>
+          <Text style={st.section}>Referee</Text>
+          {off('Reset match on the server', 'Throws away all scoring for this match, on the server and on every phone, and starts again from 0-0',
+            () => confirm('Reset this match? All scoring for it is thrown away, on the server and on every phone.',
+              () => umpire.resetOnServer(matchid).catch(e => Alert.alert('Not possible now', String(e.message || e)))),
+            { danger: true })}
+        </>
+      ) : null}
     </ScrollView>
   );
 

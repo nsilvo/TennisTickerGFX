@@ -32,6 +32,13 @@ have, **C** = could have later.
 * Let;
 * the Log tab.
 
+**The server is the authority.** A phone whose score differs from the server's, with
+nothing left to send, takes the server's score. A referee can reset a match from the app's
+Match tab or the web scoring page. That throws away the match's scoring on the server and
+records the reset in the audit log. Every phone holding a copy of the match wipes it (score,
+events, notes, timers, colours) the next time it talks to the server, and any points it still
+had queued are refused.
+
 The chair position setting (§2.3) isn't needed: the picture is always drawn from the
 chair, so only which player is at the umpire's left matters, and the app already
 tracks that.

@@ -764,6 +764,10 @@ function renderSheet(){
             <button class="btn" data-act="resync">Carry on from feed score</button>
             <button class="btn${armed === 'stop' ? ' danger armed' : ' danger'}" data-act="arm" data-arm="stop">${armed === 'stop' ? 'Tap again to stop scoring' : 'Stop scoring · hand back to feed'}</button>
         </div>
+        ${whoAmI && ['referee', 'admin'].includes(whoAmI.role) ? `<h3>Referee</h3>
+        <div class="opts">
+            <button class="btn${armed === 'reset' ? ' danger armed' : ' danger'}" data-act="arm" data-arm="reset">${armed === 'reset' ? 'Tap again to reset · this clears the umpire\'s phone too' : 'Reset match · start scoring again from 0-0'}</button>
+        </div>` : ''}
         <div style="margin-top:16px"><button class="btn gold" style="width:100%" data-act="close">Done</button></div>`;
 }
 let sheetMode = '';   // 'more' (live-refreshed menu) or 'install' (static instructions)
@@ -869,6 +873,7 @@ function arm(key){
     if (armed === key){
         armed = '';
         if (key === 'stop'){ act('stop'); closeSheet(); return; }
+        if (key === 'reset'){ act('reset'); closeSheet(); return; }
         if (key.startsWith('pen')) { act('penalty', { side: +key.slice(3) }); closeSheet(); return; }
         if (key.startsWith('end-')){ const [, reason, w] = key.split('-'); act('end', { side: +w, reason }); closeSheet(); return; }
     }

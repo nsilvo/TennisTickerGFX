@@ -3464,6 +3464,8 @@ def manual_score_response(match_id, actor=None):
         # Scoring sign-in and the one-device-per-match lease (holder names only for signed-in users)
         "signed_in": actor_view(actor),
         "lease": lease_view(lease, actor) if actor else {"held": bool(lease)},
+        # Number of referee resets: a device whose copy has a lower number wipes it
+        "epoch": store.reset_info(match_id)["epoch"] if store else 0,
     }
 
 
@@ -3517,6 +3519,19 @@ def apply_manual_action(match_id, body, actor, event_key=None, client_seq=None, 
         allowed, reason = actor_can_score(actor, match_id, feed_match)
         if not allowed:
             return {"error": reason, "code": "not_assigned"}, 403
+
+        if action == 'reset':
+            # Referee: throw the match's scoring away and start again. The server's record is the
+            # authority: every device holding a copy of this match wipes it when it next syncs.
+            if actor['role'] not in REFEREE_ROLES:
+                return {"error": "Only the referee can reset a match.", "code": "not_referee"}, 403
+            if state is not None:
+                manager.save_manual_score(match_id, state, active=False)
+            store.release_lease(match_id)
+            receipt = store.record_event(match_id, event_key, actor, action, audit_data, "ok", client_seq,
+                                         client_at, signed)
+            manager.broadcast_matches([match_id])
+            return {**manual_score_response(match_id, actor), "receipt": receipt, "hash": ""}, 200
 
         if action == 'release':
             # Hand the match to whoever asked to take over (the score itself is unchanged)
@@ -3861,7 +3876,7 @@ def _sport_of(match):
     return 'padel' if 'padel' in f"{match.get('tname') or ''} {match.get('matchname') or ''}".lower() else 'tennis'
 
 
-def _umpire_match_card(m, actor, leases):
+def _umpire_match_card(m, actor, leases, epochs=None):
     mid = str(m.get('matchid'))
     allowed, reason = actor_can_score(actor, mid, m)
     lease = leases.get(mid)
@@ -3875,6 +3890,7 @@ def _umpire_match_card(m, actor, leases):
         "winner": m.get('winner') or '', "scoring_active": state is not None,
         "confirmed": bool(state and state.get('confirmed')),
         "can_score": allowed, "reason": reason, "lease": lease_view(lease, actor),
+        "epoch": (epochs or {}).get(mid, 0),
     }
 
 
@@ -3886,11 +3902,12 @@ def umpire_matches(actor):
     leases = {str(l['matchid']): l for l in store.list_leases()}
     court = _court_key(request.args.get('court'))
     mine = request.args.get('mine') in ('1', 'true', 'yes')
+    epochs = store.reset_epochs()
     cards = []
     for m in manager.get_latest_data():
         if court and _court_key(m.get('court')) != court:
             continue
-        card = _umpire_match_card(m, actor, leases)
+        card = _umpire_match_card(m, actor, leases, epochs)
         if mine and not card['can_score']:
             continue
         cards.append(card)
@@ -3925,6 +3942,15 @@ def umpire_lease(actor, match_id):
         return jsonify({"status": "success", "lease": lease_view(store.get_lease(match_id), actor)})
     body = request.get_json(silent=True) or {}
     payload, status = apply_manual_action(match_id, {**body, "action": "lease"}, actor)
+    return jsonify(payload), status
+
+
+@app.route('/api/v2/umpire/matches/<match_id>/reset', methods=['POST'])
+@umpire_auth
+def umpire_reset(actor, match_id):
+    """Referee: start the match's scoring again. Every device's copy is wiped when it next syncs."""
+    match_id = resolve_scoring_match_id(match_id)
+    payload, status = apply_manual_action(match_id, {"action": "reset"}, actor)
     return jsonify(payload), status
 
 
@@ -3971,6 +3997,17 @@ def umpire_events(actor, match_id):
         return jsonify({"error": f"At most {MAX_EVENTS_PER_BATCH} events per request.", "code": "too_many"}), 413
     if isinstance(body.get('status'), dict):
         store.update_device_status(actor['holder'], body['status'])
+
+    # The device's copy is from before a referee reset: refuse it all; the app wipes its copy
+    epoch = store.reset_info(match_id)["epoch"]
+    if isinstance(body.get('epoch'), int) and body['epoch'] < epoch:
+        ids = [str((ev if isinstance(ev, dict) else {}).get('id') or '')[:64] for ev in events]
+        return jsonify({**manual_score_response(match_id, actor), "hash": state_hash(manager.manual_scores.get(match_id)),
+                        "accepted": [], "duplicates": [], "receipts": [],
+                        "rejected": [{"id": ids[0], "code": "reset",
+                                      "error": "The referee has reset this match."}] if ids else [],
+                        "not_applied": ids[1:], "server_time": time.time(),
+                        "server_time_ms": int(time.time() * 1000)}), 409 if ids else 200
 
     accepted, duplicates, rejected, not_applied, receipts = [], [], [], [], []
     last_payload, last_status = None, 200

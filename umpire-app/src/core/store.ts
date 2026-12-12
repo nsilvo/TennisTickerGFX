@@ -12,6 +12,8 @@ export interface MatchCard {
   matchid: string; court: string; matchname: string; tname: string; sport: 'tennis' | 'padel';
   player1: string; player2: string; status: string; schedtime: string; score: string;
   scoring_active: boolean; confirmed: boolean; can_score: boolean; reason: string;
+  /** Referee resets so far: a copy from an earlier epoch is out of date and gets wiped. */
+  epoch?: number;
   lease: { held: boolean; mine?: boolean; holder_name?: string; takeover_requested_by?: string };
 }
 
@@ -33,6 +35,7 @@ export interface LocalMatch {
   lastError: string;
   updatedMs: number;
   archived: boolean;
+  epoch: number;               // the server's reset count this copy belongs to
 }
 
 export interface LocalEvent {
@@ -76,7 +79,7 @@ function toMatch(r: Row): LocalMatch {
     serverHash: r.server_hash, serverSummary: r.server_summary ? JSON.parse(r.server_summary) : null,
     agree: r.agree === null || r.agree === undefined ? null : !!r.agree,
     blocked: r.blocked ? JSON.parse(r.blocked) : null, lastSyncMs: r.last_sync_ms, lastError: r.last_error,
-    updatedMs: r.updated_ms, archived: !!r.archived,
+    updatedMs: r.updated_ms, archived: !!r.archived, epoch: r.epoch ?? 0,
   };
 }
 function toEvent(r: Row): LocalEvent {
@@ -91,6 +94,9 @@ export class Store {
 
   async init() {
     await this.p.db.exec(SCHEMA);
+    // Columns added after the first release
+    const cols = (await this.p.db.all<Row>('PRAGMA table_info(matches)')).map(c => c.name);
+    if (!cols.includes('epoch')) await this.p.db.exec('ALTER TABLE matches ADD COLUMN epoch INTEGER NOT NULL DEFAULT 0');
   }
 
   /** Called after any change (matchid null: the list changed). */
@@ -131,8 +137,8 @@ export class Store {
       if (existing) {
         await this.p.db.run('UPDATE matches SET card=? WHERE matchid=?', [JSON.stringify(card), card.matchid]);
       } else {
-        await this.p.db.run('INSERT INTO matches (matchid, card, padel, updated_ms) VALUES (?, ?, ?, ?)',
-                            [card.matchid, JSON.stringify(card), card.sport === 'padel' ? 1 : 0, this.p.now()]);
+        await this.p.db.run('INSERT INTO matches (matchid, card, padel, updated_ms, epoch) VALUES (?, ?, ?, ?, ?)',
+                            [card.matchid, JSON.stringify(card), card.sport === 'padel' ? 1 : 0, this.p.now(), card.epoch || 0]);
       }
     });
     this.emit(null);
@@ -292,6 +298,25 @@ export class Store {
   async notes(matchid: string): Promise<LocalNote[]> {
     const rows = await this.p.db.all<Row>('SELECT * FROM notes WHERE matchid=? ORDER BY at, rowid', [matchid]);
     return rows.map(r => ({ ...(r as LocalNote), data: JSON.parse(r.data) }));
+  }
+
+  /**
+   * The server is the authority: the referee reset this match, so throw away everything this
+   * device holds for it (score, events sent or not, notes, timers, colours) and start from the
+   * server's epoch. `message` is shown on the match screen.
+   */
+  async resetLocal(matchid: string, epoch: number, message: string) {
+    await this.lock.run(() => this.p.db.transaction(async () => {
+      await this.p.db.run('DELETE FROM events WHERE matchid=?', [matchid]);
+      await this.p.db.run('DELETE FROM notes WHERE matchid=?', [matchid]);
+      await this.p.db.run('DELETE FROM kv WHERE key IN (?, ?)', [`timer:${matchid}`, `prefs:${matchid}`]);
+      await this.p.db.run(
+        `UPDATE matches SET state=NULL, hash='', next_seq=1, server_hash='', server_summary=NULL, agree=NULL,
+           blocked=NULL, last_error=?, epoch=?, updated_ms=? WHERE matchid=?`,
+        [message, epoch, this.p.now(), matchid]);
+    }));
+    this.emit(matchid);
+    this.emit(null);
   }
 
   async archive(matchid: string, archived = true) {
