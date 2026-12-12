@@ -1,0 +1,57 @@
+{
+  "expo": {
+    "name": "TT Umpire",
+    "slug": "tt-umpire",
+    "version": "1.0.0",
+    "orientation": "default",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "uk.co.nkpa.umpire",
+      "infoPlist": {
+        "NSCameraUsageDescription": "Scan the enrolment QR code your referee gives you."
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#1f6f43",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "package": "uk.co.nkpa.umpire",
+      "permissions": [
+        "android.permission.CAMERA"
+      ],
+      "allowBackup": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "output": "single"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-sqlite",
+        {
+          "useSQLCipher": true
+        }
+      ],
+      "expo-secure-store",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Scan the enrolment QR code your referee gives you.",
+          "recordAudioAndroid": false
+        }
+      ]
+    ],
+    "scheme": "ttumpire",
+    "backgroundColor": "#f4f6f3",
+    "experiments": {
+      "typedRoutes": false
+    }
+  }
+}

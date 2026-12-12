@@ -1,0 +1,16 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "types": [
+      "node"
+    ],
+    "module": "esnext",
+    "moduleResolution": "bundler"
+  },
+  "include": [
+    "./*.ts",
+    "../src/core/**/*.ts",
+    "../src/engine/**/*.ts"
+  ],
+  "exclude": []
+}

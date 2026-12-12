@@ -23,6 +23,7 @@ ROLE_LABELS = {
 }
 ACCESS_TTL = 15 * 60               # app access token
 REFRESH_TTL = 30 * 24 * 3600       # app refresh token (rotated on every use)
+REFRESH_RETRY_GRACE = 120          # seconds the previous refresh token still works (lost reply)
 WEB_SESSION_TTL = 12 * 3600        # browser sign-in (matches the Flask session lifetime)
 ENROL_TTL = 24 * 3600              # one-time enrolment code
 LEASE_TTL = 120                    # seconds a scoring lease lasts without renewal
@@ -190,7 +191,8 @@ class OfficialsStore:
                                         ("scoring_events", "prev_hash", "TEXT"),
                                         ("scoring_events", "hash", "TEXT"),
                                         ("scoring_events", "signed", "INTEGER"),
-                                        ("official_devices", "signing_key", "TEXT")):
+                                        ("official_devices", "signing_key", "TEXT"),
+                                        ("official_devices", "refreshed_at", "INTEGER")):
                 try:
                     if self.m.param_style == "sqlite":
                         cols = [r[1] for r in cur.execute(f"PRAGMA table_info({table})").fetchall()]
@@ -354,14 +356,22 @@ class OfficialsStore:
         """Rotate an app's tokens. Re-use of an already-rotated token revokes the device (stolen token)."""
         h = _hash_token(str(refresh_token or ""))
         dev = self._exec("SELECT * FROM official_devices WHERE refresh_hash=? AND kind='app'", (h,), fetch="one")
+        retry = False
         if dev is None:
-            stolen = self._exec("SELECT id FROM official_devices WHERE prev_refresh_hash=? AND kind='app'",
+            stolen = self._exec("SELECT * FROM official_devices WHERE prev_refresh_hash=? AND kind='app'",
                                 (h,), fetch="one")
-            if stolen:
+            if stolen and (stolen.get("refreshed_at") or 0) > 0 \
+                    and _now() - stolen["refreshed_at"] <= REFRESH_RETRY_GRACE:
+                # The app retried a refresh whose reply it never got (dropped connection courtside):
+                # the tokens from that refresh were never used, so issue new ones rather than treat
+                # it as a stolen token. Using the new access token closes this window.
+                dev, retry = stolen, True
+            elif stolen:
                 self.revoke_device(stolen["id"])
                 raise AuthError("This sign-in was used on another device and has been revoked. Sign in again.",
                                 401, "revoked")
-            raise AuthError("Signed out - sign in again.", 401, "expired")
+            else:
+                raise AuthError("Signed out - sign in again.", 401, "expired")
         if dev.get("revoked") or (dev.get("refresh_expires") or 0) < _now():
             raise AuthError("Signed out - sign in again.", 401, "expired")
         off = self.get_official(dev["official_id"])
@@ -369,7 +379,9 @@ class OfficialsStore:
             raise AuthError("This account is disabled.", 401, "disabled")
         access, new_refresh = "at_" + secrets.token_urlsafe(32), "rt_" + secrets.token_urlsafe(32)
         now = _now()
-        self._exec("""UPDATE official_devices SET access_hash=?, access_expires=?, prev_refresh_hash=refresh_hash,
+        # On a retry the previous token stays the one that may be re-presented (the lost reply's tokens die)
+        self._exec(f"""UPDATE official_devices SET access_hash=?, access_expires=?,
+                      {'' if retry else 'prev_refresh_hash=refresh_hash, refreshed_at=' + str(now) + ','}
                       refresh_hash=?, refresh_expires=?, last_seen=?, last_ip=? WHERE id=?""",
                    (_hash_token(access), now + ACCESS_TTL, _hash_token(new_refresh), now + REFRESH_TTL, now,
                     ip[:64], dev["id"]), commit=True)
@@ -387,6 +399,9 @@ class OfficialsStore:
             raise AuthError("Signed out - sign in again.", 401, "revoked")
         if (dev.get("access_expires") or 0) < _now():
             raise AuthError("Access token expired - refresh it.", 401, "token_expired")
+        if dev.get("refreshed_at"):
+            # The device has its new tokens: an older refresh token is no longer a lost-reply retry
+            self._exec("UPDATE official_devices SET refreshed_at=0 WHERE id=?", (dev["id"],), commit=True)
         return self._device_official(dev, ip)
 
     def authenticate_web(self, device_id, ip=""):
