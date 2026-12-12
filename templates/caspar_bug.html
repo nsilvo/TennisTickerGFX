@@ -320,7 +320,7 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
 </head>
 
 <body class="{% if debug_mode %}debug-mode{% endif %}" data-debug-mode="{{ '1' if debug_mode else '0' }}" data-bug-court="{{ bug_court or '' }}"
-      data-show-clock="{{ '1' if bug_style and bug_style.show_match_time else '0' }}"
+      data-show-clock="{{ '1' if clock_on else '0' }}"
       data-show-situation="{{ '0' if bug_style and not bug_style.show_situation else '1' }}" data-clock-label="{{ bug_style.match_time_label if bug_style else '' }}">
 <div id="canvas">
     <div id="safe-container">
@@ -503,6 +503,8 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
 
                         const playerSet = toInt(match[playerSetKey]);
                         const opponentSet = toInt(match[opponentSetKey]);
+                        // The set being played only gets a column once a game in it has been won
+                        if (i === setsPlayed && playerSet === 0 && opponentSet === 0 && !(match.winner_name || '').trim()) continue;
                         const tb = match[tbKey];
 
                         let disp = playerSet.toString();
@@ -520,7 +522,6 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
                         cells += `<span class="${cls}" data-key="set_${prefix}_${i}">${disp}</span>`;
                 }
 
-                if (!cells) cells = `<span class="set-cell" data-key="set_${prefix}_1">0</span>`;
                 return `<div class="sets-row">${cells}</div>`;
         }
 
@@ -608,6 +609,8 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
         if (entering && ptsState === 'in') ptsState = 'on';
         if (entering && ptsState === 'out') { ptsState = 'none'; clearTimeout(pointsOutTimer); }
         const setsHTML = isP1 => view.started ? buildPlayerSetsRowHTML(match, isP1) : '<div class="sets-row"></div>';
+        // No set columns yet (first game of the match): names and points only, no dash
+        const noSets = !setsHTML(true).includes('set-cell');
         // Strip under the score: what's riding on the point ("2ND SET POINT"), else the tie-break.
         // Animates on when it appears.
         const SHOW_SITUATION = document.body.dataset.showSituation !== '0';
@@ -618,7 +621,7 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
         fetchClock(match);
         bugEl.innerHTML = `
           <div class="bug-main">
-            <div class="bug-grid${view.started ? '' : ' not-started'}">
+            <div class="bug-grid${view.started ? '' : ' not-started'}${noSets ? ' no-sets' : ''}">
                 ${buildPlayerLeftHTML(match, true, p1Serving)}
                 <div class="sets">${setsHTML(true)}</div>
                 ${buildPlayerGameScoreHTML(pts[0], true, ptsState)}
@@ -627,7 +630,7 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
                 <div class="sets">${setsHTML(false)}</div>
                 ${buildPlayerGameScoreHTML(pts[1], false, ptsState)}
             </div>
-            ${SHOW_CLOCK ? `<div class="bug-clock" id="bug-clock" hidden>${CLOCK_LABEL ? `<span class="bug-clock-label">${esc(CLOCK_LABEL)}</span>` : ''}<span class="bug-clock-time" id="bug-clock-time"></span></div>` : ''}
+            <div class="bug-clock${clockVisible() ? '' : ' off'}" id="bug-clock">${CLOCK_LABEL ? `<span class="bug-clock-label">${esc(CLOCK_LABEL)}</span>` : ''}<span class="bug-clock-time" id="bug-clock-time">${clockVisible() ? clockText() : ''}</span></div>
           </div>
             ${stripText ? `<div class="tb-label${tbState}">${esc(stripText)}</div>` : ''}`;
 
@@ -650,13 +653,20 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
         bugShellEl.classList.add('visible');
     }
 
-    // ---- Match time (optional, set in the bug editor) ----
+    // ---- Match time (on/off per court from Graphics Control or the API; default from the bug editor) ----
     // Start/end come from the server; the clock ticks here, corrected for this machine's clock
-    const SHOW_CLOCK = document.body.dataset.showClock === '1';
+    let clockOn = document.body.dataset.showClock === '1';
     const CLOCK_LABEL = (document.body.dataset.clockLabel || '').trim();
     let clock = { id: null, start: 0, end: 0, offset: 0 }, clockFetchedAt = 0;
+    function setClockOn(on) {
+        if (on === clockOn) return;
+        clockOn = on;
+        clockFetchedAt = 0;
+        if (on && matchData) fetchClock(matchData);
+        tickClock();
+    }
     function fetchClock(match) {
-        if (!SHOW_CLOCK || !match) return;
+        if (!clockOn || !match) return;
         const id = String(match.matchid);
         if (match.sample) { clock = { id, start: Date.now() / 1000 - 397, end: 0, offset: 0 }; return; }  // preview: 06:37
         if (clock.id === id && Date.now() - clockFetchedAt < 30000) return;
@@ -673,15 +683,25 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
         const two = n => String(n).padStart(2, '0');
         return h ? `${h}:${two(m)}:${two(s)}` : `${two(m)}:${two(s)}`;
     }
+    // Shown when switched on and the match's start time is known; slides in and out (CSS)
+    const clockVisible = () => Boolean(clockOn && matchData && clock.start && clock.id === String(matchData.matchid));
+    const clockText = () => fmtClock((clock.end || Date.now() / 1000 + clock.offset) - clock.start);
     function tickClock() {
         const box = document.getElementById('bug-clock');
         if (!box) return;
-        const ok = matchData && clock.start && clock.id === String(matchData.matchid);
-        box.hidden = !ok;
-        if (ok) document.getElementById('bug-clock-time').textContent =
-            fmtClock((clock.end || Date.now() / 1000 + clock.offset) - clock.start);
+        const ok = clockVisible();
+        box.classList.toggle('off', !ok);
+        if (ok) document.getElementById('bug-clock-time').textContent = clockText();
     }
-    if (SHOW_CLOCK) setInterval(() => { tickClock(); if (matchData) fetchClock(matchData); }, 1000);
+    setInterval(() => { tickClock(); if (matchData) fetchClock(matchData); }, 1000);
+
+    // Graphics Control / API: "clock" show/hide for this court
+    function sameCourt(c) {
+        const mine = (bugCourt || (matchData && matchData.court) || '').trim().toLowerCase();
+        c = String(c || '').trim().toLowerCase();
+        if (!mine || !c) return false;
+        return c === mine || (/^\d+$/.test(mine) && (c.match(/\d+/) || [''])[0] === mine);
+    }
 
     // Playout control hooks for CasparCG and vMix
     function playIn() {
@@ -800,6 +820,11 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
             // No match or court resolved yet: fall back to full updates so we can latch on.
             socket.emit("subscribe_all");
         }
+    });
+
+    socket.on("graphic_command", (data) => {
+        if (!data || !data.state || !sameCourt(data.court)) return;
+        if ('clock' in data.state) setClockOn(Boolean(data.state.clock));
     });
 
     socket.on("disconnect", () => {

@@ -184,6 +184,8 @@ async function build(){
         rows += rowHTML('Score card only (CasparCG play / stop)', `${ORIGIN}/caspar/gfx/?court=${enc}&graphic=scorecard`);
         rows += rowHTML('Winner only (CasparCG play / stop)', `${ORIGIN}/caspar/gfx/?court=${enc}&graphic=winner`);
         rows += rowHTML('Bug show / hide', `${ORIGIN}/api/v1/graphics/${enc}/bug/show`);
+        rows += rowHTML('Match time on the bug show / hide', `${ORIGIN}/api/v1/graphics/${enc}/clock/show`);
+        rows += rowHTML('Graphics control page', `${ORIGIN}/control/${enc}`);
         if (m) {
             rows += rowHTML('Current match (JSON)', `${ORIGIN}/api/v1/match/${encodeURIComponent(m.matchid)}`);
             rows += rowHTML('Scoreboard overlay', `${ORIGIN}/caspar/scoreboard/?matchid=${encodeURIComponent(m.matchid)}`);

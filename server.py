@@ -7219,8 +7219,9 @@ def feed_situation(match):
     return best[1] if best else None
 
 
-# matchid -> {"game": key of the current game, "last": last score seen in it, "nth": its chance number,
-#             "counts": {(side, kind): chances so far in this game}}
+# matchid -> {game key: {"by_index": {points played: (side, kind) or None}}            (umpire-app / courtside)
+#                       or {"last": last score seen, "nth": its chance number,
+#                           "counts": {(side, kind): chances so far in this game}}}  (feed)
 _situation_seen = {}
 
 
@@ -7233,23 +7234,32 @@ def point_situation_label(match):
     sit = match.get("situation") if (match.get("manual") or "situation" in match) else feed_situation(match)
     n = match.get("sets_played_count") or 0
     game_key = f"{n}:{match.get(f'set{n}_p1')}-{match.get(f'set{n}_p2')}"
-    entry = _situation_seen.get(mid)
-    if entry is None or entry["game"] != game_key:
-        entry = _situation_seen[mid] = {"game": game_key, "last": None, "nth": 0, "counts": {}}
+    games = _situation_seen.setdefault(mid, {})
+    entry = games.setdefault(game_key, {"by_index": {}, "last": None, "nth": 0, "counts": {}})
     state_key = f"{match.get('game1')}-{match.get('game2')}"
-    if not sit:
+    key = (sit["side"], sit["kind"].upper()) if sit else None
+    if match.get("points_played") is not None:
+        # Scored here: each point has a number that goes back on undo, so an undone chance is forgotten
+        idx = int(match.get("points_played") or 0)
+        for g in games.values():
+            for k in [k for k in g["by_index"] if k > idx]:
+                del g["by_index"][k]
+        entry["by_index"][idx] = key
+        nth = sum(1 for k, v in entry["by_index"].items() if v == key) if key else 0
+    else:
+        # Feed: count forwards - a new score with a chance on it is one more chance this game
+        # (deuce games repeat scores, so this counts rather than looking scores up)
+        if key and state_key != entry["last"]:
+            entry["counts"][key] = entry["counts"].get(key, 0) + 1
+            entry["nth"] = entry["counts"][key]
         entry["last"] = state_key
+        nth = entry["nth"]
+    if not sit:
         flag = str(match.get("point_flag") or "").upper()
         return flag if flag in ("GOLDEN POINT", "STAR POINT") else ""
-    kind, count = sit["kind"].upper(), int(sit.get("count") or 1)
-    if state_key != entry["last"]:
-        # A new point: one more chance of this kind in this game (deuce games repeat scores, so count)
-        key = (sit["side"], kind)
-        entry["counts"][key] = entry["counts"].get(key, 0) + 1
-        entry["nth"], entry["last"] = entry["counts"][key], state_key
+    kind, count = key[1], int(sit.get("count") or 1)
     if count > 1:
         return f"{count} {kind}S"
-    nth = entry["nth"]
     if nth == 1:
         return kind
     suffix = "TH" if 10 <= nth % 100 <= 20 else {1: "ST", 2: "ND", 3: "RD"}.get(nth % 10, "TH")
@@ -7604,7 +7614,10 @@ def caspar_bug():
         debug_mode=debug_mode,
         bug_logo_url=bug_logo_url,
         bug_style=get_bug_style(overrides),
-        bug_court=str(court or (match_data or {}).get("court") or '').strip()
+        bug_court=str(court or (match_data or {}).get("court") or '').strip(),
+        # Match time on/off for this court (Graphics Control / API); the editor's setting until switched
+        clock_on=(get_graphics_state(str(court).strip())["clock"] if court and not overrides
+                  else bool(get_bug_style(overrides).get("show_match_time"))),
     )
 
 
@@ -7860,17 +7873,24 @@ def caspar_scoreboard():
 # Per-court graphics page + show/hide control API
 # ====================================================================
 
-GRAPHIC_NAMES = ("bug", "lower_third", "winner", "bumper", "scorecard")
+GRAPHIC_NAMES = ("bug", "lower_third", "winner", "bumper", "scorecard", "clock")
 GRAPHIC_ACTIONS = ("show", "hide")
-GRAPHICS_DEFAULT = {"bug": True, "lower_third": False, "winner": False, "bumper": False, "scorecard": False}
+# "clock" = match time on the bug; until a court switches it, it follows the bug editor's setting
+GRAPHICS_DEFAULT = {"bug": True, "lower_third": False, "winner": False, "bumper": False, "scorecard": False,
+                    "clock": False}
 # These share the bottom centre of the screen: showing one takes the others off
 GRAPHICS_BOTTOM = ("lower_third", "winner", "bumper", "scorecard")
 GRAPHICS_STATE = {}  # court -> {graphic: visible}
 
 
+def graphics_defaults():
+    return {**GRAPHICS_DEFAULT, "clock": bool(get_bug_style().get("show_match_time"))}
+
+
 def get_graphics_state(court):
+    defaults = graphics_defaults()
     with state_lock:
-        return {**GRAPHICS_DEFAULT, **GRAPHICS_STATE.get(court, GRAPHICS_DEFAULT)}
+        return {**defaults, **GRAPHICS_STATE.get(court, {})}
 
 
 @app.route('/api/v1/graphics/<path:court>/<graphic>/<action>', methods=['GET', 'POST'])
@@ -7878,7 +7898,7 @@ def graphics_command(court, graphic, action):
     """
     Show/hide a graphic on a court's graphics page (/caspar/court/).
     GET or POST e.g. /api/v1/graphics/LTA-OC-1/lower_third/show
-    Graphics: bug, lower_third, winner, bumper, scorecard. Actions: show, hide.
+    Graphics: bug, lower_third, winner, bumper, scorecard, clock (match time on the bug). Actions: show, hide.
     Showing a bottom-centre graphic (lower third, winner, bumper, score card) hides the others.
     """
     court = str(court).strip()
@@ -7892,12 +7912,16 @@ def graphics_command(court, graphic, action):
     if not court:
         return jsonify({"error": "Court is required."}), 400
 
+    defaults = graphics_defaults()
     with state_lock:
-        state = {**GRAPHICS_DEFAULT, **GRAPHICS_STATE.get(court, GRAPHICS_DEFAULT)}
+        # Only what has been switched on this court is kept; the rest follows the defaults
+        # (so the clock keeps following the bug editor until someone switches it here)
+        stored = dict(GRAPHICS_STATE.get(court, {}))
         if action == "show" and graphic in GRAPHICS_BOTTOM:
-            state.update({g: False for g in GRAPHICS_BOTTOM})
-        state[graphic] = (action == "show")
-        GRAPHICS_STATE[court] = state
+            stored.update({g: False for g in GRAPHICS_BOTTOM})
+        stored[graphic] = (action == "show")
+        GRAPHICS_STATE[court] = stored
+        state = {**defaults, **stored}
 
     payload = {"court": court, "graphic": graphic, "action": action, "state": state}
     # Court pages subscribe by full court name or by number (the page checks "court" itself)

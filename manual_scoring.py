@@ -784,6 +784,8 @@ def apply_to_match(match, state, max_sets=11):
     # Tiebreak in play: the points it is played to (7, 10, ...), for the "7 POINT TIE-BREAK" label
     m["tiebreak_to"] = str(_tiebreak_target(state)) if not state["winner"] and in_tiebreak(state) else ""
     m["situation"] = None if state["winner"] else situation(state)
+    # Points played so far: goes back on undo, so graphics can step their counters back too
+    m["points_played"] = len(state["log"])
     m["result_note"] = {"retired": "Ret.", "walkover": "W/O", "default": "Def."}.get(state["end_reason"], "")
     # Finished but not yet marked complete: keeps the court's on-air slot (winner graphics)
     m["awaiting_confirmation"] = awaiting_confirmation(state)
