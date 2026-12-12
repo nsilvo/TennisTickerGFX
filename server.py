@@ -2596,7 +2596,18 @@ def health_check():
     return jsonify({"status": "ok"}), 200
 
 
+def admin_required(f):
+    """Redirect to the admin login page unless this session is authenticated."""
+    @wraps(f)
+    def wrapper(*args, **kwargs):
+        if not session.get("admin_authenticated"):
+            return redirect(url_for("admin_login"))
+        return f(*args, **kwargs)
+    return wrapper
+
+
 @app.route('/config', methods=['GET', 'POST'])
+@admin_required
 def config_page():
     """Configuration page for runtime settings such as tournament id."""
     global RESULT_HOLD_MINUTES
@@ -2727,16 +2738,6 @@ def config_page():
 
 USERID_PATTERN = re.compile(r'^[A-Za-z0-9]{1,64}$')
 CONTRACT_PATTERN = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
-
-
-def admin_required(f):
-    """Redirect to the admin login page unless this session is authenticated."""
-    @wraps(f)
-    def wrapper(*args, **kwargs):
-        if not session.get("admin_authenticated"):
-            return redirect(url_for("admin_login"))
-        return f(*args, **kwargs)
-    return wrapper
 
 
 @app.route('/admin/login', methods=['GET', 'POST'])
