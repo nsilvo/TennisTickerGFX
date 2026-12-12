@@ -11,7 +11,8 @@
       "bundleIdentifier": "uk.co.nkpa.umpire",
       "infoPlist": {
         "NSCameraUsageDescription": "Scan the enrolment QR code your referee gives you."
-      }
+      },
+      "appleTeamId": "5BMN7HTK76"
     },
     "android": {
       "adaptiveIcon": {
