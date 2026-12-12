@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Referee overview</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/ui.css') }}">
+    <style>
+        .ov-summary { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
+        .ov-stat { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+                   padding: 12px 18px; min-width: 150px; box-shadow: var(--shadow); }
+        .ov-stat b { display: block; font-size: 1.7rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
+        .ov-stat span { color: var(--text-muted); font-size: 0.85rem; }
+        .ov-stat.alert { border-color: var(--warning); background: var(--warning-soft); }
+        .ov-section { margin: 26px 0 10px; display: flex; align-items: baseline; gap: 10px; }
+        .ov-section h2 { margin: 0; font-size: 1.05rem; }
+        .ov-section span { color: var(--text-muted); font-size: 0.88rem; }
+        .ov-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; }
+        .ov-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+                   box-shadow: var(--shadow); padding: 14px 16px; position: relative; }
+        .ov-card.live { border-left: 4px solid var(--success); }
+        .ov-card.todo { border-left: 4px solid var(--warning); }
+        .ov-card.done { border-left: 4px solid var(--border-strong); }
+        .ov-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; margin-bottom: 8px; }
+        .ov-court { font-weight: 700; }
+        .ov-event { color: var(--text-muted); font-size: 0.84rem; }
+        .ov-meta { color: var(--text-faint); font-size: 0.8rem; white-space: nowrap; }
+        .ov-score { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+        .ov-score td { padding: 6px 4px; border-top: 1px solid var(--border); }
+        .ov-score tr:first-child td { border-top: 0; }
+        .ov-score .name { width: 100%; font-size: 1rem; }
+        .ov-score .set { text-align: center; min-width: 30px; font-weight: 600; font-size: 1.1rem; }
+        .ov-score .set sup { font-size: 0.65rem; color: var(--text-muted); }
+        .ov-score .pts { text-align: center; min-width: 40px; font-weight: 700; color: var(--accent);
+                         background: var(--accent-soft); border-radius: 6px; }
+        .ov-score tr.won .name { font-weight: 700; }
+        .ov-score tr.won .name::after { content: "Winner"; margin-left: 8px; font-size: 0.7rem; font-weight: 700;
+                         text-transform: uppercase; letter-spacing: 0.06em; color: #fff; background: var(--success);
+                         padding: 2px 7px; border-radius: 999px; vertical-align: 2px; }
+        .ov-score tr.lost { color: var(--text-muted); }
+        .serve-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--ball);
+                     border: 1px solid #9fae1d; margin-left: 6px; vertical-align: 1px; }
+        .ov-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+        .ov-foot .ui-spacer { flex: 1; }
+        @keyframes ovflash-live { 0%, 100% { box-shadow: var(--shadow); } 50% { box-shadow: 0 0 0 4px rgba(21,128,61,0.45); background: #effaf2; } }
+        @keyframes ovflash-done { 0%, 100% { box-shadow: var(--shadow); } 50% { box-shadow: 0 0 0 4px rgba(202,138,4,0.5); background: #fff8e6; } }
+        .ov-card.flash-live { animation: ovflash-live 1s ease-in-out 8; }
+        .ov-card.flash-done { animation: ovflash-done 1s ease-in-out infinite; }
+        .ov-new { position: absolute; top: -9px; right: 12px; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.06em;
+                  text-transform: uppercase; padding: 2px 8px; border-radius: 999px; color: #fff; }
+        .ov-new.live { background: var(--success); }
+        .ov-new.done { background: var(--warning); }
+        .ov-toasts { position: fixed; right: 18px; bottom: 18px; display: flex; flex-direction: column; gap: 8px; z-index: 50; }
+        .ov-toast { background: var(--text); color: #fff; padding: 10px 14px; border-radius: 8px; box-shadow: var(--shadow);
+                    font-size: 0.9rem; max-width: 380px; }
+        .ov-empty { color: var(--text-muted); padding: 14px 0; }
+        .ov-next td { padding: 8px 10px; }
+    </style>
+</head>
+<body>
+<header class="ui-topbar">
+    <span class="ui-brand">Scores<small>Referee</small></span>
+    {% from "_nav.html" import ui_nav with context %}
+    <nav class="ui-nav">{{ ui_nav() }}
+    </nav>
+    <span class="ui-spacer"></span>
+    <label class="ui-faint" style="font-size:0.85rem;white-space:nowrap;flex-shrink:0"><input type="checkbox" id="sound"> Sound alerts</label>
+</header>
+
+<main class="ui-page" style="max-width:1400px">
+    <div class="ui-page-head">
+        <div>
+            <h1>Referee overview</h1>
+            <p>{{ tournament or 'All courts' }} · matches flash when they start and when they finish. Finished
+               results stay highlighted until they are on the LTA website.</p>
+        </div>
+        <a class="ui-btn primary" id="lta-link" href="#" target="_blank" rel="noopener" hidden>Open LTA order of play ↗</a>
+    </div>
+
+    <div class="ov-summary">
+        <div class="ov-stat"><b id="n-live">–</b><span>Live now</span></div>
+        <div class="ov-stat" id="todo-box"><b id="n-todo">–</b><span>Results to enter on LTA</span></div>
+        <div class="ov-stat"><b id="n-done">–</b><span>Finished today</span></div>
+        <div class="ov-stat"><b id="updated" style="font-size:1rem;padding-top:8px">–</b><span>Last update</span></div>
+    </div>
+
+    <div class="ov-section"><h2>Results to enter on LTA</h2><span>Newest first. Once the LTA site shows a result it is ticked off automatically.</span></div>
+    <div class="ov-grid" id="todo"></div>
+
+    <div class="ov-section"><h2>Live</h2></div>
+    <div class="ov-grid" id="live"></div>
+
+    <div class="ov-section"><h2>Next on each court</h2></div>
+    <section class="ui-card"><div class="ui-table-wrap"><table class="ui-table ov-next">
+        <thead><tr><th>Court</th><th>Time</th><th>Match</th><th>Event</th></tr></thead>
+        <tbody id="next"></tbody></table></div></section>
+
+    <div class="ov-section"><h2>Results on LTA</h2><span>Entered or already showing on the LTA website.</span></div>
+    <div class="ov-grid" id="done"></div>
+</main>
+<div class="ov-toasts" id="toasts"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const SEEN_KEY = 'overview-seen-v1';
+let seen = {};
+try { seen = JSON.parse(localStorage.getItem(SEEN_KEY) || '{}'); } catch(e){}
+let first = Object.keys(seen).length === 0;   // first visit: don't flash everything already going on
+const flashLive = {};                          // id -> until (ms)
+$('sound').checked = localStorage.getItem('overview-sound') === '1';
+$('sound').onchange = () => localStorage.setItem('overview-sound', $('sound').checked ? '1' : '0');
+
+function chime(high){
+    if (!$('sound').checked) return;
+    try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        [0, 0.18].forEach((t, i) => {
+            const o = ctx.createOscillator(), g = ctx.createGain();
+            o.frequency.value = high ? (i ? 1046 : 784) : (i ? 523 : 659);
+            g.gain.setValueAtTime(0.0001, ctx.currentTime + t);
+            g.gain.exponentialRampToValueAtTime(0.25, ctx.currentTime + t + 0.02);
+            g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + t + 0.35);
+            o.connect(g).connect(ctx.destination); o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + 0.4);
+        });
+    } catch(e){}
+}
+function toast(text){
+    const d = document.createElement('div');
+    d.className = 'ov-toast'; d.textContent = text;
+    $('toasts').appendChild(d);
+    setTimeout(() => d.remove(), 12000);
+}
+function when(ts){
+    if (!ts) return '';
+    const d = new Date(ts * 1000);
+    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+function scoreTable(r){
+    const won = s => r.winner ? (r.winner === s ? 'won' : 'lost') : '';
+    const row = s => `<tr class="${won(s)}"><td class="name">${esc(s === 1 ? r.p1 : r.p2)}${r.status === 'LIVE' && r.serving === s ? '<span class="serve-dot" title="Serving"></span>' : ''}</td>
+        ${r.sets.map(x => `<td class="set">${esc(s === 1 ? x.p1 : x.p2)}${x.tb && ((s === 1) === (+x.p1 < +x.p2)) ? `<sup>${esc(x.tb)}</sup>` : ''}</td>`).join('')}
+        ${r.status === 'LIVE' ? `<td class="pts">${esc(r.points[s - 1] || '0')}</td>` : ''}</tr>`;
+    return `<table class="ov-score">${row(1)}${row(2)}</table>`;
+}
+function card(r, kind){
+    const isNewDone = kind === 'todo' && !(seen[r.id] && seen[r.id].ack);
+    const live = kind === 'live' && flashLive[r.id] > Date.now();
+    const cls = ['ov-card', kind === 'live' ? 'live' : kind === 'todo' ? 'todo' : 'done',
+                 live ? 'flash-live' : '', isNewDone ? 'flash-done' : ''].join(' ');
+    const meta = kind === 'live' ? `Started ${when(r.live_since)}` : r.finished_at ? `Finished ${when(r.finished_at)}` : '';
+    let foot = '';
+    if (kind === 'todo'){
+        foot = `<div class="ov-foot"><span class="ui-badge warning">Not on LTA yet</span>
+            ${r.awaiting_confirmation ? '<span class="ui-badge">Awaiting umpire confirmation</span>' : ''}
+            <span class="ui-spacer"></span>
+            <button class="ui-btn sm primary" data-enter="${esc(r.id)}">Mark entered on LTA</button></div>`;
+    } else if (kind === 'done'){
+        foot = `<div class="ov-foot">${r.on_lta ? '<span class="ui-badge success">Showing on LTA</span>'
+            : `<span class="ui-badge success">Entered by ${esc(r.entered.by)} at ${when(r.entered.at)}</span>
+               <span class="ui-spacer"></span><button class="ui-btn sm" data-unenter="${esc(r.id)}">Undo</button>`}</div>`;
+    }
+    return `<div class="${cls}" data-id="${esc(r.id)}">
+        ${live ? '<span class="ov-new live">Just started</span>' : isNewDone ? '<span class="ov-new done">Just finished</span>' : ''}
+        <div class="ov-head"><div><div class="ov-court">${esc(r.court || 'No court')}</div>
+            <div class="ov-event">${esc(r.event)}</div></div>
+            <div class="ov-meta">${esc(meta)}<br>${esc(r.source)}</div></div>
+        ${scoreTable(r)}${foot}</div>`;
+}
+
+async function load(){
+    let j;
+    try {
+        const resp = await fetch('/api/v1/overview', { cache: 'no-store' });
+        if (resp.status === 401){ location.href = '/scorer/login?next=/overview'; return; }
+        j = await resp.json();
+    } catch(e){ $('updated').textContent = 'Offline'; return; }
+
+    // Alerts for matches that have started / finished since we last looked
+    for (const r of j.live){
+        const s = seen[r.id];
+        if (!s){
+            seen[r.id] = { status: 'LIVE' };
+            if (!first){ flashLive[r.id] = Date.now() + 8000; toast(`Started · ${r.court}: ${r.p1} v ${r.p2}`); chime(false); }
+        }
+    }
+    for (const r of j.finished){
+        const s = seen[r.id];
+        if (!s || s.status !== 'COMPLETED'){
+            seen[r.id] = { status: 'COMPLETED', ack: first || r.on_lta || !!r.entered };
+            if (!first){
+                const w = r.winner === 1 ? r.p1 : r.winner === 2 ? r.p2 : '';
+                toast(`Finished · ${r.court}: ${w ? w + ' won ' : ''}${r.sets.map(x => x.p1 + '-' + x.p2).join(' ')}`);
+                chime(true);
+            }
+        }
+        if (r.on_lta || r.entered) seen[r.id].ack = true;
+    }
+    first = false;
+    try { localStorage.setItem(SEEN_KEY, JSON.stringify(seen)); } catch(e){}
+
+    const todo = j.finished.filter(r => !r.on_lta && !r.entered);
+    const done = j.finished.filter(r => r.on_lta || r.entered);
+    $('todo').innerHTML = todo.map(r => card(r, 'todo')).join('') || '<div class="ov-empty">Nothing waiting - every finished result is on LTA.</div>';
+    $('live').innerHTML = j.live.map(r => card(r, 'live')).join('') || '<div class="ov-empty">No matches in progress.</div>';
+    $('done').innerHTML = done.map(r => card(r, 'done')).join('') || '<div class="ov-empty">None yet.</div>';
+    $('next').innerHTML = j.next.map(r => `<tr><td><strong>${esc(r.court)}</strong></td><td>${esc(r.time || '–')}</td>
+        <td>${esc(r.p1)} <span class="ui-faint">v</span> ${esc(r.p2)}</td><td class="ui-muted">${esc(r.event)}</td></tr>`).join('')
+        || '<tr><td colspan="4" class="ui-empty">Nothing scheduled.</td></tr>';
+    $('n-live').textContent = j.live.length;
+    $('n-todo').textContent = j.to_enter;
+    $('todo-box').classList.toggle('alert', j.to_enter > 0);
+    $('n-done').textContent = j.finished.length;
+    $('updated').textContent = new Date().toLocaleTimeString();
+    if (j.lta_matches_url){ $('lta-link').href = j.lta_matches_url; $('lta-link').hidden = false; }
+    document.title = (j.to_enter ? `(${j.to_enter}) ` : '') + 'Referee overview';
+}
+
+document.addEventListener('click', async ev => {
+    const b = ev.target.closest('[data-enter],[data-unenter]');
+    if (b){
+        const id = b.dataset.enter || b.dataset.unenter;
+        b.disabled = true;
+        await fetch('/api/v1/overview/entered', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id, entered: !!b.dataset.enter }) });
+        if (seen[id]) seen[id].ack = true;
+        load();
+        return;
+    }
+    // Clicking a flashing card acknowledges it (stops the flash)
+    const c = ev.target.closest('.ov-card.flash-done');
+    if (c && seen[c.dataset.id]){ seen[c.dataset.id].ack = true; c.classList.remove('flash-done');
+        c.querySelector('.ov-new')?.remove(); localStorage.setItem(SEEN_KEY, JSON.stringify(seen)); }
+});
+load();
+setInterval(load, 3000);
+</script>
+</body>
+</html>

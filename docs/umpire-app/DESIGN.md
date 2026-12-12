@@ -487,6 +487,26 @@ with the web pages) and two native apps (twice the work, no benefit here).
 * The battery and signal level are reported with each sync to the admin
   **Live scorers** panel.
 
+### 9.5 Delivery guarantee and audit (server side built Dec 2026)
+
+The server and the app each track what the other holds, so a point entered on the
+phone can't be lost without someone seeing it:
+
+| Mechanism | How |
+|---|---|
+| Event identity | Every action carries `id` (unique), `seq` (1, 2, 3… per device and match) and `at` (device time, ISO 8601 ms). |
+| Retry safety | The server applies each `device:id` once. A resend is reported as a duplicate, never applied twice. The check runs inside the scoring lock. |
+| Gap detection | Every sync response includes `sync: {acked_through, highest, missing[]}`. `missing` lists sequence numbers the server never received although later ones arrived; the app resends them. `GET …/matches/<id>/sync` asks for the same thing after reconnecting. |
+| Receipts | Each accepted event returns `{srv_seq, received_ms, hash}`. The app stores the receipt beside the event and marks it delivered only then. |
+| Signing | At sign-in each app device gets a `signing_key`, kept in the iOS Keychain / Android Keystore. Every sync is signed: `X-Timestamp` (ms) plus `X-Signature` = HMAC-SHA256(key, timestamp + "." + body). The server rejects unsigned, altered or replayed requests, and requests more than 5 minutes off the server clock. Each audit row records whether it was signed. |
+| Encryption | TLS 1.2+ in transit (nginx). On the device, the event queue lives in SQLCipher, with its key in the Keychain/Keystore. At rest on the server: disk encryption on the volume. The audit rows' integrity comes from the chain below. |
+| Timestamps | Server receive time in ms, device time and the device clock offset are all recorded for every action. |
+| Tamper-evident log | Each match's events form a hash chain: `hash = HMAC-SHA256(AUDIT_KEY, prev_hash + canonical event)`. Changing, removing or reordering any row breaks the chain from that point on. `AUDIT_KEY` lives in the server environment, not in the database, so someone with database access can't rebuild the chain. **Admin → Audit** checks every match and exports CSV. |
+| Browser scorers | `/score` gives each tap an id, seq and time, keeps it in local storage until the server acknowledges it, and resends automatically. A pill shows "✓ Saved" or "⏳ N unsent". The commentary Score tab resends with the same id. |
+
+`AUDIT_KEY` must stay constant. If it isn't set, it is derived from `SECRET_KEY`.
+Changing either one makes older chains show as broken.
+
 ---
 
 ## 10. What the rest of the system gets

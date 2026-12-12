@@ -1567,7 +1567,8 @@ def filter_match_tournaments(matches):
     wanted = set(MATCH_TOURNID_FILTER)
     if not wanted:
         return matches
-    return [m for m in matches if m.get('staged') or str(m.get('tournid') or '').strip() in wanted]
+    return [m for m in matches
+            if m.get('staged') or m.get('lta_only') or str(m.get('tournid') or '').strip() in wanted]
 
 
 def feed_tournaments():
@@ -2920,6 +2921,135 @@ def admin_device_revoke(device_id):
 def admin_lease_release(match_id):
     get_officials().release_lease(match_id)
     return _officials_redirect(f"Freed match {match_id} - any signed-in scorer can pick it up now.")
+
+
+# --------------------------------------------------------------------
+# Referee / organiser overview: every court at a glance, start and finish alerts,
+# and which results still need entering on the LTA website
+# --------------------------------------------------------------------
+_overview_live_since = {}          # matchid -> first time the overview saw it live
+_overview_lock = Lock()
+
+
+def overview_actor():
+    """The signed-in admin or referee (or None)."""
+    try:
+        actor = current_actor()
+    except officials.AuthError:
+        return None
+    return actor if actor and actor.get('role') in ('admin', 'referee') else None
+
+
+def _overview_entered():
+    try:
+        return json.loads((manager.get_setting('lta_entered') if manager else None) or '{}')
+    except ValueError:
+        return {}
+
+
+def _overview_row(m, entered):
+    mid = str(m.get('matchid') or '')
+    status = classify_match_status(m)
+    sets = []
+    for i in range(1, MAX_SETS + 1):
+        a, b = str(m.get(f'set{i}_p1') or '').strip(), str(m.get(f'set{i}_p2') or '').strip()
+        if a == '' and b == '':
+            continue
+        sets.append({"p1": a, "p2": b, "tb": str(m.get(f'set{i}_tb') or '').strip()})
+    winner = str(m.get('winner') or '').strip()
+    row = {
+        "id": mid, "status": status, "court": m.get('court') or '', "event": m.get('matchname') or '',
+        "p1": m.get('player1_full') or m.get('player1') or '', "p2": m.get('player2_full') or m.get('player2') or '',
+        "sets": sets, "points": [m.get('game1') or '', m.get('game2') or ''],
+        "serving": 2 if str(m.get('player2serve') or '0') in ('1', 'True', 'true') else 1,
+        "winner": int(winner) if winner in ('1', '2') else 0, "time": m.get('schedtime') or '',
+        "date": m.get('schedule_date') or '',
+        "source": "LTA" if m.get('lta_only') else "Scored here" if m.get('manual') else
+                  "Pre-loaded" if m.get('staged') else "TennisTicker",
+        "on_lta": bool(m.get('lta_result')),
+        "entered": entered.get(mid) or entered.get(str(m.get('lta_key') or '')),
+        "awaiting_confirmation": bool(m.get('awaiting_confirmation')),
+    }
+    if status == "LIVE":
+        with _overview_lock:
+            row["live_since"] = _overview_live_since.setdefault(mid, int(time.time()))
+    if status == "COMPLETED":
+        # LTA gives no finish time: its results are ordered by scheduled time but show none
+        row["finished_at"] = int(result_finished_at(m)) if not m.get('lta_only') else 0
+        row["order"] = row["finished_at"] or int(m.get('timestamp') or 0)
+    return row
+
+
+@app.route('/overview')
+def overview_page():
+    if overview_actor() is None:
+        return redirect(url_for('scorer_login', next='/overview'))
+    return render_template('overview.html', tournament=lta_schedule.get('tournament_name') or '')
+
+
+@app.route('/display')
+def display_index():
+    """Links to a full-screen score display for every court (for venue screens)."""
+    from urllib.parse import quote
+    courts = set()
+    if manager is not None:
+        courts = {c for c in select_match_per_court(manager.get_latest_data()).keys() if c}
+    base = request.host_url.rstrip('/')
+    links = [{"court": c, "url": f"{base}/display/{quote(c, safe='')}"} for c in sorted(courts, key=court_sort_key)]
+    return render_template('display_index.html', links=links)
+
+
+@app.route('/display/<path:court>')
+def display_court(court):
+    """Full-screen score display for one court: live score, else the result or the next match."""
+    return render_template('display.html', court=court,
+                           tournament=lta_schedule.get('tournament_name') or '')
+
+
+@app.route('/api/v1/overview', methods=['GET'])
+def api_overview():
+    if overview_actor() is None:
+        return jsonify({"error": "Sign in as a referee or admin.", "code": "sign_in"}), 401
+    if manager is None:
+        return jsonify({"error": "Starting up."}), 503
+    entered = _overview_entered()
+    today = datetime.now().strftime("%Y-%m-%d")
+    rows = [_overview_row(m, entered) for m in manager.get_latest_data()]
+    live = sorted([r for r in rows if r["status"] == "LIVE"], key=lambda r: r["court"])
+    finished = [r for r in rows if r["status"] == "COMPLETED" and (not r["date"] or r["date"] == today
+                                                                    or r["source"] != "LTA")]
+    finished.sort(key=lambda r: -(r.get("order") or 0))
+    upcoming = {}
+    for r in sorted([r for r in rows if r["status"] == "UPCOMING"], key=lambda r: (r["date"] or today, r["time"] or "99:99")):
+        if r["court"] and r["court"] not in upcoming and (not r["date"] or r["date"] == today):
+            upcoming[r["court"]] = r
+    tid = lta_schedule.get("tournament_id")
+    return jsonify({
+        "live": live, "finished": finished, "next": sorted(upcoming.values(), key=lambda r: r["court"]),
+        "to_enter": sum(1 for r in finished if not r["on_lta"] and not r["entered"]),
+        "lta_matches_url": f"{LTA_BASE}/tournament/{tid}/Matches?date={today.replace('-', '')}" if tid else "",
+        "lta_refreshed": lta_schedule.get("fetched_at") or 0, "server_time": int(time.time()),
+    })
+
+
+@app.route('/api/v1/overview/entered', methods=['POST'])
+def api_overview_entered():
+    """Mark (or unmark) a finished match's result as entered on the LTA website."""
+    actor = overview_actor()
+    if actor is None:
+        return jsonify({"error": "Sign in as a referee or admin.", "code": "sign_in"}), 401
+    body = request.get_json(silent=True) or {}
+    mid = str(body.get('id') or '').strip()[:120]
+    if not mid:
+        return jsonify({"error": "No match given."}), 400
+    with _overview_lock:
+        entered = _overview_entered()
+        if body.get('entered', True):
+            entered[mid] = {"by": actor.get('name') or 'admin', "at": int(time.time())}
+        else:
+            entered.pop(mid, None)
+        manager.save_setting('lta_entered', json.dumps(entered))
+    return jsonify({"status": "success", "entered": entered.get(mid)})
 
 
 def _audit_match_label(match_id, matches):
@@ -5549,6 +5679,19 @@ def apply_lta_preference(rows):
     return out
 
 
+def lta_sets_agree(fm, e):
+    """True when a feed match has exactly LTA's recorded set scores (either way round)."""
+    if not e.get("sets"):
+        return False
+    feed = []
+    for i in range(1, MAX_SETS + 1):
+        a, b = str(fm.get(f"set{i}_p1") or "").strip(), str(fm.get(f"set{i}_p2") or "").strip()
+        if not a.isdigit() or not b.isdigit():
+            break
+        feed.append([int(a), int(b)])
+    return feed == e["sets"] or feed == [[b, a] for a, b in e["sets"]]
+
+
 def link_lta_schedule():
     """
     Attach TennisTicker match ids to LTA schedule entries: live matches (any day's
@@ -5560,6 +5703,10 @@ def link_lta_schedule():
     changed = False
     today = datetime.now().strftime("%Y-%m-%d")
     with lta_schedule_lock:
+        for m in lta_schedule["matches"]:
+            if str(m.get("tt_matchid") or "").startswith(STAGED_PREFIX):
+                m["tt_matchid"] = ""     # only real TennisTicker ids are links
+                changed = True
         linked = {m["tt_matchid"] for m in lta_schedule["matches"] if m.get("tt_matchid")}
         for fm in manager.get_latest_data():
             mid = str(fm.get("matchid") or "")
@@ -5574,8 +5721,9 @@ def link_lta_schedule():
                 # Live: an unfinished entry (any day, today preferred). Finished: today's entry.
                 if status == "LIVE" and e["status"] == "COMPLETED" and e["date"] != today:
                     continue
-                if status == "COMPLETED" and e["date"] != today:
-                    continue
+                if status == "COMPLETED" and e["date"] != today and not (
+                        e["status"] == "COMPLETED" and lta_sets_agree(fm, e)):
+                    continue   # an earlier day's result links only when the set scores agree too
                 orientation, score = lta_match_score(fm, e)
                 if orientation:
                     candidates.append((score, e))
@@ -5749,8 +5897,64 @@ def staged_match_rows(feed_rows):
             "sets_played_count": 0, "game1": "", "game2": "", "player2serve": 0,
             "timestamp": int(time.time()),
         })
+    rows += lta_result_rows(feed_rows, bios, tname_default)
     _staged_cache.update(key=cache_key, value=(rows, covered))
     return rows, covered
+
+
+def _lta_entry_time(e):
+    """Epoch seconds for an LTA entry's date + scheduled time (noon if no time), for ordering results."""
+    hhmm = re.search(r'(\d{1,2}):(\d{2})', e.get("time") or "")
+    try:
+        day = datetime.strptime(e["date"], "%Y-%m-%d")
+        return int(day.replace(hour=int(hhmm.group(1)) if hhmm else 12,
+                               minute=int(hhmm.group(2)) if hhmm else 0).timestamp())
+    except (ValueError, KeyError):
+        return 0
+
+
+def lta_result_rows(feed_rows, bios, tname_default=""):
+    """
+    Completed rows for results LTA has recorded that TennisTicker doesn't have, so every
+    finished match shows on the Completed / Results views even when the feed is down.
+    They carry "lta_only" and never take a court's on-air slot. Once TennisTicker has the
+    same match (linked by id, or the same players finished/live in the feed), its row - with
+    LTA's official result applied - is shown instead.
+    """
+    feed_ids = {str(m.get("matchid")) for m in feed_rows}
+    played = [fm for fm in feed_rows if not fm.get("staged") and classify_match_status(fm) in ("LIVE", "COMPLETED")]
+    rows = []
+    for e in lta_schedule.get("matches", []):
+        if e["status"] != "COMPLETED" or not e.get("winner") or not all(e["sides"][i] for i in (0, 1)):
+            continue
+        if e.get("tt_matchid") in feed_ids:
+            continue
+        if manager is not None and (STAGED_PREFIX + e["key"]) in manager.manual_scores:
+            continue   # scored here: the staged row carries our own result
+        if any(lta_orientation(fm, e) for fm in played):
+            continue
+        (p1, c1), (p2, c2) = _staged_side(e["sides"][0], bios), _staged_side(e["sides"][1], bios)
+        row = {
+            "matchid": STAGED_PREFIX + e["key"],
+            "staged": True,     # not a feed row: everything that links or counts feed matches skips it
+            "lta_only": True, "lta_result": True, "lta_key": e["key"], "lta_court": e["lta_court"],
+            "court": lta_display_court(e["lta_court"]) or e["venue"],
+            "schedtime": e["time"], "schedule_date": e["date"], "duration": e.get("duration") or "",
+            "matchname": " · ".join(x for x in (e["event"], e["round"]) if x),
+            "tname": lta_schedule.get("tournament_name") or tname_default,
+            "sport": lta_sport(), "tournid": "",
+            "player1": p1, "player2": p2, "player1_full": p1, "player2_full": p2,
+            "player1_surname": side_surnames(p1, bios).upper(), "player2_surname": side_surnames(p2, bios).upper(),
+            "player1_country": c1, "player2_country": c2,
+            "matchstatus": "(completed)", "is_plan": 0, "winner": str(e["winner"]),
+            "winner_name": p1 if e["winner"] == 1 else p2,
+            "sets_played_count": len(e["sets"]), "game1": "", "game2": "", "player2serve": 0,
+            "timestamp": _lta_entry_time(e),
+        }
+        for i, (a, b) in enumerate(e["sets"][:MAX_SETS], start=1):
+            row[f"set{i}_p1"], row[f"set{i}_p2"], row[f"set{i}_tb"] = a, b, ""
+        rows.append(row)
+    return rows
 
 
 def staged_match_alias(matchid):
@@ -6625,6 +6829,8 @@ def select_match_per_court(all_matches):
     """
     by_court = {}
     for m in all_matches:
+        if m.get("lta_only"):
+            continue   # results only LTA has are listed, never put on air
         court = str(m.get("court") or "").strip()
         if court:
             by_court.setdefault(court, []).append(m)

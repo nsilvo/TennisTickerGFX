@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ court }} · Scores</title>
+    <style>
+        :root {
+            --bg: #ffffff; --ink: #0f1f17; --muted: #5a6b61; --line: #dde5df;
+            --court: #1f6f43; --court-dark: #164f30; --ball: #d7e84a; --win: #15803d;
+            --font: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        }
+        * { box-sizing: border-box; }
+        html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font-family: var(--font);
+                     overflow: hidden; cursor: none; -webkit-font-smoothing: antialiased; }
+        .screen { height: 100vh; display: flex; flex-direction: column; }
+        header { background: var(--court); color: #fff; padding: 2.2vh 4vw; display: flex; align-items: center;
+                 justify-content: space-between; gap: 2vw; border-bottom: 0.8vh solid var(--ball); }
+        header .court { font-size: 5.2vh; font-weight: 800; letter-spacing: -0.01em; }
+        header .tour { font-size: 2.6vh; opacity: 0.85; text-align: right; }
+        main { flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 3vh 4vw; gap: 2vh; }
+        .event { font-size: 3vh; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; }
+        table { width: 100%; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }
+        td { padding: 2.4vh 1.2vw; border-bottom: 0.3vh solid var(--line); vertical-align: middle; }
+        tr:last-child td { border-bottom: 0; }
+        .name { width: 100%; font-size: 7.4vh; font-weight: 700; line-height: 1.1; white-space: nowrap; overflow: hidden;
+                text-overflow: ellipsis; max-width: 0; }
+        .name small { font-size: 3.4vh; color: var(--muted); font-weight: 600; margin-left: 1vw; }
+        .serve { display: inline-block; width: 3vh; height: 3vh; border-radius: 50%; background: var(--ball);
+                 border: 0.35vh solid #9fae1d; margin-left: 1.4vw; vertical-align: 0.6vh; }
+        .set { font-size: 8vh; font-weight: 700; text-align: center; min-width: 9vh; color: var(--ink); }
+        .set.done { color: var(--muted); font-weight: 600; }
+        .set sup { font-size: 3vh; color: var(--muted); }
+        .pts { font-size: 8.5vh; font-weight: 800; text-align: center; min-width: 16vh; color: #fff; background: var(--court);
+               border-radius: 1.6vh; }
+        tr.won .name { color: var(--win); }
+        tr.won .name::after { content: "Winner"; margin-left: 1.6vw; font-size: 2.8vh; color: #fff; background: var(--win);
+                              padding: 0.6vh 1.2vw; border-radius: 99px; vertical-align: 1.8vh; letter-spacing: 0.05em;
+                              text-transform: uppercase; }
+        tr.lost { color: var(--muted); }
+        tr.lost .name { color: var(--muted); font-weight: 600; }
+        .status { display: flex; align-items: center; gap: 1.6vw; font-size: 3.4vh; font-weight: 700; min-height: 6vh; }
+        .pill { padding: 0.8vh 1.6vw; border-radius: 99px; text-transform: uppercase; letter-spacing: 0.08em; font-size: 2.6vh; }
+        .pill.live { background: #e4f4ea; color: var(--win); }
+        .pill.live::before { content: ""; display: inline-block; width: 1.4vh; height: 1.4vh; border-radius: 50%;
+                             background: var(--win); margin-right: 0.8vw; vertical-align: 0.2vh; animation: pulse 1.4s infinite; }
+        .pill.next { background: #eef2ef; color: var(--muted); }
+        .pill.done { background: var(--court); color: #fff; }
+        .flag { font-size: 3.4vh; color: #b45309; }
+        @keyframes pulse { 50% { opacity: 0.3; } }
+        .idle { text-align: center; color: var(--muted); font-size: 4vh; }
+        footer { padding: 1.6vh 4vw; color: var(--muted); font-size: 2.2vh; display: flex; justify-content: space-between;
+                 border-top: 0.2vh solid var(--line); }
+        .offline footer .conn { color: #c0262d; font-weight: 700; }
+    </style>
+</head>
+<body>
+<div class="screen">
+    <header><div class="court" id="court">{{ court }}</div><div class="tour" id="tour">{{ tournament }}</div></header>
+    <main id="main"><div class="idle">Waiting for the order of play…</div></main>
+    <footer><span id="clock"></span><span class="conn" id="conn"></span></footer>
+</div>
+<script>
+const COURT = {{ court | tojson }};
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const played = v => v !== undefined && v !== null && String(v).trim() !== '' && String(v).trim() !== '-';
+let lastOk = 0;
+
+function render(m){
+    if (!m){
+        document.getElementById('main').innerHTML = '<div class="idle">No match on this court right now.</div>';
+        return;
+    }
+    if (m.tournament) document.getElementById('tour').textContent = m.tournament;
+    const status = m.status;
+    const sets = [1, 2, 3, 4, 5].filter(i => played(m['p1_set' + i]) || played(m['p2_set' + i]));
+    const live = status === 'LIVE';
+    const winner = status === 'COMPLETED' ? (m.winner_full_name && m.winner_full_name === m.p2_full_name ? 2
+                    : m.winner_full_name ? 1 : 0) : 0;
+    const serving = live ? (String(m.player2serve) === '1' ? 2 : 1) : 0;
+    const row = s => {
+        const cls = winner ? (winner === s ? 'won' : 'lost') : '';
+        const cells = sets.map((i, n) => {
+            const v = m[`p${s}_set${i}`], tb = m[`set${i}_tb`];
+            const other = m[`p${3 - s}_set${i}`];
+            const doneSet = live && n < sets.length - 1;
+            return `<td class="set${doneSet ? ' done' : ''}">${esc(played(v) ? v : '0')}${tb && +v < +other ? `<sup>${esc(tb)}</sup>` : ''}</td>`;
+        }).join('');
+        const pts = live ? `<td class="pts">${esc(m[`p${s}_points`] || '0')}</td>` : '';
+        return `<tr class="${cls}"><td class="name">${esc(m[`p${s}_full_name`] || m[`p${s}_name`] || 'TBC')}`
+             + `${m[`p${s}_country`] ? `<small>${esc(m[`p${s}_country`])}</small>` : ''}`
+             + `${serving === s ? '<span class="serve"></span>' : ''}</td>${cells}${pts}</tr>`;
+    };
+    let pill = '';
+    if (live) pill = `<span class="pill live">Live</span>${m.point_flag ? `<span class="flag">${esc(m.point_flag)}</span>` : ''}`;
+    else if (status === 'COMPLETED') pill = `<span class="pill done">Final</span>${m.result_note ? `<span>${esc(m.result_note)}</span>` : ''}`;
+    else pill = `<span class="pill next">Next match</span>${m.schedtime ? `<span>${esc(m.schedtime)}</span>` : ''}`;
+    document.getElementById('main').innerHTML = `
+        <div class="event">${esc(m.matchname || '')}</div>
+        <table>${row(1)}${row(2)}</table>
+        <div class="status">${pill}</div>`;
+}
+
+async function tick(){
+    try {
+        const resp = await fetch('/api/v1/vmix', { cache: 'no-store' });
+        const rows = await resp.json();
+        render(rows.find(r => r.court === COURT) || null);
+        lastOk = Date.now();
+    } catch(e){}
+    const stale = Date.now() - lastOk > 15000;
+    document.body.classList.toggle('offline', stale);
+    document.getElementById('conn').textContent = stale ? 'Reconnecting…' : '';
+}
+function clock(){ document.getElementById('clock').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }
+tick(); clock();
+setInterval(tick, 1500);
+setInterval(clock, 10000);
+// Keep the screen awake where the browser allows it
+if (navigator.wakeLock) { const lock = () => navigator.wakeLock.request('screen').catch(() => {}); lock();
+    document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && lock()); }
+</script>
+</body>
+</html>

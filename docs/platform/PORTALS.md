@@ -15,6 +15,29 @@ Three requests:
 
 Plus: **one professional, clean design** across every web page and the apps.
 
+> **Update (12 Dec 2026): LTA events only, for now.** The platform is currently used only
+> for LTA-organised events. LTA handles all entries, so organisers do **not** need
+> self-service sign-up or a tournament wizard. An admin pastes the LTA tournament
+> address on **Config → LTA Tournament**. That one address then drives everything:
+>
+> * the order of play is refreshed every 5 minutes;
+> * the players (entrants and their LTA profiles) are imported straight away and
+>   refreshed every 6 hours, fetching only new entrants and stale profiles;
+> * results LTA records appear in Completed / Results, even if TennisTicker never
+>   saw the match. They are linked to the TennisTicker match automatically when the
+>   feed has it: same day, or an earlier day whose set scores agree.
+>
+> Sections 3–4 (multi-tournament and the organiser portal) are on hold until
+> non-LTA events are needed. Already built and live in the main site:
+>
+> * **Referee overview** (`/overview`, for referees and admins): matches flash
+>   when they start and when they finish, with an optional chime. Final scores
+>   show the winner. Each finished result stays highlighted until it is on the
+>   LTA website, either detected automatically from LTA or marked "entered" by hand.
+> * **Court screens** (`/display`): one full-screen scoreboard link per court for
+>   venue TVs. Each screen follows its court (live score → result → next match).
+> * **White tennis theme** on every operator page (court green and optic yellow).
+
 ---
 
 ## 1. What exists today
@@ -253,10 +276,10 @@ consistent and easy to read courtside and in an office.
   spacing, radius) and components: top bar, page header, card, form field,
   buttons, table, badge, notice, segmented control and menu. The new scorer
   sign-in and Admin → Officials pages use it.
-* **Light and dark**: portals default to a light theme (offices, daylight,
-  printing) and follow the device setting. Operator pages (admin, scoring,
-  commentary) stay dark. Both come from the same tokens via
-  `prefers-color-scheme` and a toggle.
+* **Theme (decided Dec 2026)**: white tennis theme on every page, operator pages
+  included. White surfaces, court green `#1f6f43` as the accent, optic yellow
+  `#d7e84a` for serve and highlights, dark green-black text. White also reads
+  best courtside in daylight.
 * **Typography**: Inter (self-hosted, no third-party font calls), tabular
   numbers for scores, a single type scale.
 * **Content**: plain labels, no emoji in navigation, consistent verbs ("Add",

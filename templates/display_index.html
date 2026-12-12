@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Court screens</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/ui.css') }}">
+</head>
+<body>
+<header class="ui-topbar">
+    <span class="ui-brand">Scores<small>Court screens</small></span>
+    {% from "_nav.html" import ui_nav with context %}
+    <nav class="ui-nav">{{ ui_nav() }}
+    </nav>
+</header>
+<main class="ui-page">
+    <div class="ui-page-head">
+        <div>
+            <h1>Court screens</h1>
+            <p>A full-screen scoreboard for each court, for a TV or monitor at the venue. Open the link in the screen's
+               browser and press F11 (or use the browser's kiosk mode). The screen follows the court: the live score, then
+               the result, then the next match - no need to change the link between matches.</p>
+        </div>
+    </div>
+    <section class="ui-card">
+        <div class="ui-table-wrap">
+        <table class="ui-table">
+            <thead><tr><th>Court</th><th>Screen link</th><th></th></tr></thead>
+            <tbody>
+            {% for l in links %}
+            <tr>
+                <td><strong>{{ l.court }}</strong></td>
+                <td class="ui-mono" style="font-size:0.85rem">{{ l.url }}</td>
+                <td style="text-align:right;white-space:nowrap">
+                    <button class="ui-btn sm" type="button" data-copy="{{ l.url }}">Copy</button>
+                    <a class="ui-btn sm primary" href="{{ l.url }}" target="_blank" rel="noopener">Open</a>
+                </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="3" class="ui-empty">No courts yet - they appear once the order of play or the feed has matches.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        </div>
+    </section>
+</main>
+<script>
+document.addEventListener('click', async ev => {
+    const b = ev.target.closest('[data-copy]');
+    if (!b) return;
+    try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copied'; }
+    catch(e){ prompt('Copy this link', b.dataset.copy); }
+    setTimeout(() => b.textContent = 'Copy', 1500);
+});
+</script>
+</body>
+</html>
