@@ -67,21 +67,44 @@ body.debug-mode { background: #000; }
 #gfx-bumper .centre { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-width: 0; }
 #gfx-bumper .centre .sub { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 
-/* ---------- Score card ---------- */
-#gfx-scorecard { width: calc(var(--w) * 0.72); }
-#gfx-scorecard .content { min-height: 0; padding: calc(var(--step) + var(--bar) + 14px) 0; }
-#gfx-scorecard table { border-collapse: collapse; width: 100%; }
-#gfx-scorecard td, #gfx-scorecard th { padding: 2px 0; vertical-align: middle; }
-#gfx-scorecard th { color: var(--sub); font-size: calc(var(--name) * 0.55); font-weight: 600; letter-spacing: 0.04em; text-align: center; }
-#gfx-scorecard .sc-logo { width: calc(var(--logo-h) * 2.6 + 48px); text-align: center; padding: 0 24px; }
-#gfx-scorecard .sc-logo .logo { margin: 0 auto; }
-#gfx-scorecard .sc-name { padding: 0 24px 0 40px; }
-#gfx-scorecard .sc-name .name { display: block; font-size: calc(var(--name) * 0.8); max-width: calc(var(--w) * 0.4); }
-#gfx-scorecard .sc-set { width: calc(var(--name) * 3); text-align: center; font-size: calc(var(--name) * 0.85); font-weight: 600; }
-#gfx-scorecard .sc-set sup { font-size: 0.5em; margin-left: 2px; }
-#gfx-scorecard .sc-set.now { color: var(--accent); filter: brightness(1.6); }
-#gfx-scorecard .sc-end { width: 32px; }
-#gfx-scorecard th.sc-head-match { text-align: left; padding-left: 40px; font-size: calc(var(--name) * 0.36); font-weight: 500; letter-spacing: 0.08em; }
+/* ---------- Score card: image + court | event, a ruled row per player, match time ---------- */
+#gfx-scorecard { width: calc(var(--w) * 0.74); --sc-line: 2px; --sc-row: calc(var(--name) * 1.3); --sc-cell: calc(var(--name) * 1.45); }
+#gfx-scorecard .content { display: flex; align-items: stretch; min-height: 0;
+    padding: calc(var(--step) + var(--bar) + 12px) 28px calc(var(--step) + var(--bar) + 12px) 22px; gap: 22px; }
+#gfx-scorecard .sc-brand { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+    min-width: calc(var(--logo-h) * 1.6); }
+#gfx-scorecard .sc-brand[hidden] { display: none; }
+#gfx-scorecard .sc-court { color: var(--sub); font-size: calc(var(--name) * 0.4); font-weight: 600; letter-spacing: 0.06em;
+    text-align: center; line-height: 1.1; max-width: calc(var(--logo-h) * 2.4); }
+#gfx-scorecard .sc-main { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; }
+#gfx-scorecard .sc-head, #gfx-scorecard .sc-foot { display: flex; align-items: baseline; gap: 14px; color: var(--sub); white-space: nowrap;
+    padding: 0 2px; }
+#gfx-scorecard .sc-head { font-size: calc(var(--name) * 0.56); font-weight: 400; letter-spacing: 0.03em; padding-bottom: 8px; }
+#gfx-scorecard .sc-head b { font-weight: 700; }
+#gfx-scorecard .sc-head .sc-event { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#gfx-scorecard .sc-head .sc-elapsed { font-weight: 600; }
+#gfx-scorecard .sc-foot { font-size: calc(var(--name) * 0.44); font-weight: 700; letter-spacing: 0.06em; padding-top: 8px; }
+#gfx-scorecard .sc-foot span { font-weight: 400; }
+#gfx-scorecard .sc-foot:empty { display: none; }
+#gfx-scorecard .sc-table { border: var(--sc-line) solid var(--sc-line-c); }
+#gfx-scorecard .sc-row { display: flex; height: var(--sc-row); }
+#gfx-scorecard .sc-row + .sc-row { border-top: var(--sc-line) solid var(--sc-line-c); }
+#gfx-scorecard .sc-player { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 0 14px 0 16px;
+    background: var(--sc-row-c); }
+#gfx-scorecard .sc-player .flags { margin: 0; font-size: calc(var(--name) * 0.6); }
+#gfx-scorecard .sc-player .name { flex: 0 1 auto; min-width: 0; font-size: calc(var(--name) * 0.7); font-weight: 300; }
+#gfx-scorecard .sc-player .name b { font-weight: 700; }
+#gfx-scorecard .sc-meta { flex: none; color: var(--sub); font-size: calc(var(--name) * 0.46); font-weight: 400; letter-spacing: 0.04em; }
+#gfx-scorecard .sc-meta b { font-weight: 700; margin-left: 4px; }
+#gfx-scorecard .sc-serve { flex: none; margin-left: auto; width: 0; height: 0; border-style: solid;
+    border-width: calc(var(--name) * 0.24) calc(var(--name) * 0.3) calc(var(--name) * 0.24) 0;
+    border-color: transparent var(--ink) transparent transparent; visibility: hidden; }
+#gfx-scorecard .sc-serve.on { visibility: visible; }
+#gfx-scorecard .sc-cell { flex: none; width: var(--sc-cell); display: flex; align-items: center; justify-content: center;
+    background: var(--sc-set-c); border-left: var(--sc-line) solid var(--sc-line-c);
+    font-size: calc(var(--name) * 0.8); font-weight: 600; }
+#gfx-scorecard .sc-cell.now { background: var(--sc-now-c); }
+#gfx-scorecard .sc-cell sup { font-size: 0.5em; margin-left: 2px; align-self: flex-start; margin-top: 0.4em; }
 
 /* ---------- Winner: logo + WINNER | name ---------- */
 #gfx-winner .content { grid-template-columns: var(--split) 1fr; }
@@ -113,7 +136,14 @@ body.preview #debug-note { display: none; }
     <div class="gfx" id="gfx-scorecard">
         <div class="panel left"><div class="bar"></div></div>
         <div class="panel right"><div class="bar"></div></div>
-        <div class="content"><table id="sc-table"></table></div>
+        <div class="content">
+            <div class="sc-brand" id="sc-brand"><img class="logo" alt=""><div class="sc-court txt" id="sc-court"></div></div>
+            <div class="sc-main">
+                <div class="sc-head txt"><span class="sc-event" id="sc-event"></span><span class="sc-elapsed" id="sc-elapsed"></span></div>
+                <div class="sc-table txt" id="sc-table"></div>
+                <div class="sc-foot txt" id="sc-foot"></div>
+            </div>
+        </div>
     </div>
 
     <div class="gfx" id="gfx-winner">
@@ -160,6 +190,11 @@ function applyStyle(s){
     r.setProperty('--case', style.uppercase ? 'uppercase' : 'none');
     for (const [k, v] of [['--w', 'width'], ['--h', 'height'], ['--bottom', 'bottom'], ['--step', 'step'],
                           ['--bar', 'bar'], ['--logo-h', 'logo_height'], ['--name', 'name_size']]) r.setProperty(k, `${Number(style[v])}px`);
+    r.setProperty('--sc-row-c', style.sc_row_color);
+    r.setProperty('--sc-set-c', style.sc_set_color);
+    r.setProperty('--sc-now-c', style.sc_current_color);
+    r.setProperty('--sc-line-c', style.sc_line_color);
+    EL.scorecard.style.setProperty('--sc-line', `${Number(style.sc_line)}px`);
     r.setProperty('--split', `${Number(style.split)}%`);
     r.setProperty('--t', String(Number(style.speed) / 100));
     document.querySelectorAll('.logo').forEach(img => {
@@ -193,7 +228,8 @@ function parsePerson(raw){
         else { surname = w.pop(); first = w.join(' '); }
     }
     if (/^\p{Lu}{1,2}$/u.test(first)) first += '.';          // feed initial: "A" -> "A."
-    return { key: t.toUpperCase(), name: [first, titleCase(surname)].filter(Boolean).join(' '), country: cm ? cm[1].toUpperCase() : '' };
+    const last = titleCase(surname);
+    return { key: t.toUpperCase(), first, last, name: [first, last].filter(Boolean).join(' '), country: cm ? cm[1].toUpperCase() : '' };
 }
 const sideEntries = raw => String(raw || '').split('/').map(p => parsePerson(p.trim())).filter(Boolean);
 
@@ -209,13 +245,16 @@ function ensurePlayers(entries){
     });
 }
 // The lookup echoes the feed name when there is no bio; only a real full name replaces ours
-const fullName = p => {
+const bestPerson = p => {
     const bio = String((playerCache.get(p.key) || {}).name || '').trim();
-    if (!bio || bio.toUpperCase() === p.key) return p.name;
-    const parsed = parsePerson(bio);
-    return parsed ? parsed.name : p.name;
+    if (!bio || bio.toUpperCase() === p.key) return p;
+    return parsePerson(bio) || p;
 };
+const fullName = p => bestPerson(p).name;
 const sideName = entries => entries.map(fullName).join(' / ');
+// First name(s) then the surname in bold: "Alex <b>Taylor</b> / Sam <b>Morgan</b>"
+const sideNameHTML = entries => entries.map(p => { const q = bestPerson(p);
+    return [q.first ? esc(q.first) : '', q.last ? `<b>${esc(q.last)}</b>` : ''].filter(Boolean).join(' '); }).join(' / ');
 const flagsHTML = entries => style.show_flags
     ? entries.filter(p => p.country).map(p => `<span class="flag-icon flag-icon-${esc(toISO2(p.country))}"></span>`).join('') : '';
 
@@ -260,18 +299,66 @@ function renderScorecard(){
         const a = int(m[`set${i}_p1`]), b = int(m[`set${i}_p2`]);
         sets.push(i <= played && (a !== null || b !== null) ? { a: a || 0, b: b || 0, tb: String(m[`set${i}_tb`] || '').trim(), now: !finished && i === played } : null);
     }
-    const logo = style.scorecard_logo && CFG.logo;
     const cell = (set, mine) => {
-        if (!set) return '<td class="sc-set txt">-</td>';
+        if (!set) return '<div class="sc-cell"></div>';
         const v = mine ? set.a : set.b, o = mine ? set.b : set.a;
         const tb = set.tb && !set.now && v < o && Math.max(v, o) >= 7 ? `<sup>${esc(set.tb)}</sup>` : '';
-        return `<td class="sc-set txt${set.now ? ' now' : ''}">${v}${tb}</td>`;
+        return `<div class="sc-cell${set.now ? ' now' : ''}">${v}${tb}</div>`;
     };
-    const row = (entries, mine) => `<tr><td class="sc-name"><span class="flags txt">${flagsHTML(entries)}</span><span class="name txt fit">${esc(sideName(entries))}</span></td>${sets.map(s => cell(s, mine)).join('')}<td class="sc-end"></td></tr>`;
-    document.getElementById('sc-table').innerHTML =
-        `<tr>${logo ? `<td class="sc-logo" rowspan="3"><img class="logo" src="${esc(CFG.logo)}" alt=""></td>` : ''}<th class="sc-head-match txt">${esc(m.matchname || '')}</th>${sets.map((_, i) => `<th class="txt">Set ${i + 1}</th>`).join('')}<th class="sc-end"></th></tr>`
-        + row(s1, true) + row(s2, false);
+    // Who serves: player2serve "1" = side 1, "2" = side 2 (only while the match is on)
+    const serving = !finished ? String(m.player2serve || '') : '';
+    const meta = (entries, side) => {
+        const countries = style.sc_country ? [...new Set(entries.map(p => p.country).filter(Boolean))]
+            : [];
+        if (!countries.length && style.sc_country && m[`player${side}_country`]) countries.push(String(m[`player${side}_country`]).toUpperCase());
+        const seed = style.sc_seeds ? String(m[`seed${side}`] || '').trim() : '';
+        return countries.length || seed ? `<span class="sc-meta">${esc(countries.join('/'))}${seed ? `<b>${esc(seed)}</b>` : ''}</span>` : '';
+    };
+    const row = (entries, side) => `<div class="sc-row"><div class="sc-player"><span class="flags">${flagsHTML(entries)}</span>`
+        + `<span class="name fit">${sideNameHTML(entries)}</span>${meta(entries, side)}`
+        + `<span class="sc-serve${style.sc_server && serving === String(side) ? ' on' : ''}"></span></div>`
+        + sets.map(s => cell(s, side === 1)).join('') + '</div>';
+    document.getElementById('sc-table').innerHTML = row(s1, 1) + row(s2, 2);
+
+    // "Mens Singles - Group A" -> event in bold, the rest (round) plain
+    const parts = String(m.matchname || '').split(' - ');
+    document.getElementById('sc-event').innerHTML = parts.length > 1
+        ? `<b>${esc(parts[0])}</b> ${esc(parts.slice(1).join(' - '))}` : `<b>${esc(parts[0])}</b>`;
+
+    // Image with the court under it; without the image the court goes along the bottom
+    const logo = Boolean(style.scorecard_logo && CFG.logo);
+    const court = style.sc_court ? String(m.court || CFG.court || '') : '';
+    document.getElementById('sc-brand').hidden = !logo;
+    document.getElementById('sc-court').textContent = logo ? court : '';
+    scorecardMatch = m;
+    scorecardCourtInFoot = !logo ? court : '';
+    renderClock();
 }
+
+// ---------- Match time ----------
+let scorecardMatch = null, scorecardCourtInFoot = '';
+let clockOffset = CFG.data && CFG.data.now ? CFG.data.now - Date.now() / 1000 : 0;   // server minus this machine
+function elapsedSeconds(m){
+    if (!m) return null;
+    if (m.sample) return 47 * 60 + 12;
+    const start = Number(m.clock_start) || 0;
+    if (!start) return null;
+    const end = Number(m.clock_end) || (Date.now() / 1000 + clockOffset);
+    return Math.max(0, end - start);
+}
+function fmtLong(sec){
+    const mins = Math.floor(sec / 60), h = Math.floor(mins / 60), mm = mins % 60;
+    return h ? `${h} hr${h > 1 ? 's' : ''} ${mm} min${mm === 1 ? '' : 's'}` : `${mins} min${mins === 1 ? '' : 's'}`;
+}
+function renderClock(){
+    const sec = style.sc_match_time ? elapsedSeconds(scorecardMatch) : null;
+    document.getElementById('sc-elapsed').textContent = sec === null ? '' : `${Math.floor(sec / 60)}'`;
+    const foot = [];
+    if (sec !== null) foot.push(`Match time <span>${esc(fmtLong(sec))}</span>`);
+    if (scorecardCourtInFoot) foot.push(`<span style="margin-left:auto">${esc(scorecardCourtInFoot)}</span>`);
+    document.getElementById('sc-foot').innerHTML = foot.join('');
+}
+setInterval(renderClock, 10000);
 
 function scoreLine(m){
     const out = [];
@@ -347,7 +434,12 @@ function refresh(){
     if (!CFG.court && !CFG.matchid) return;
     const url = CFG.court ? `/api/v1/court/${encodeURIComponent(CFG.court)}/gfx${CFG.matchid ? `?matchid=${encodeURIComponent(CFG.matchid)}` : ''}`
                           : `/api/v1/court/-/gfx?matchid=${encodeURIComponent(CFG.matchid)}`;
-    fetch(url).then(r => r.ok ? r.json() : null).then(j => { if (j){ data = j; renderAll(); } }).catch(() => {});
+    fetch(url).then(r => r.ok ? r.json() : null).then(j => {
+        if (!j) return;
+        data = j;
+        if (j.now) clockOffset = j.now - Date.now() / 1000;
+        renderAll();
+    }).catch(() => {});
 }
 if (CFG.court || CFG.matchid){
     const socket = io(window.location.origin);

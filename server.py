@@ -2352,9 +2352,9 @@ GFX_BUMPER_MEDIA_NAME = "gfx_bumper"
 GFX_KINDS = ("bumper", "scorecard", "winner")
 GFX_FONTS = {
     # key: (CSS family, Google Fonts family or None)
-    "oswald": ("'Oswald', 'Arial Narrow', sans-serif", "Oswald:wght@500;600;700"),
+    "oswald": ("'Oswald', 'Arial Narrow', sans-serif", "Oswald:wght@300;400;500;600;700"),
     "bebas": ("'Bebas Neue', 'Arial Narrow', sans-serif", "Bebas+Neue"),
-    "barlow": ("'Barlow Condensed', 'Arial Narrow', sans-serif", "Barlow+Condensed:wght@500;600;700"),
+    "barlow": ("'Barlow Condensed', 'Arial Narrow', sans-serif", "Barlow+Condensed:wght@400;500;600;700"),
     "anton": ("'Anton', 'Arial Narrow', sans-serif", "Anton"),
     "system": ("system-ui, -apple-system, 'Segoe UI', sans-serif", None),
 }
@@ -2379,14 +2379,27 @@ DEFAULT_GFX_STYLE = {
     "show_flags": False,
     "winner_score": False,        # final score beside the winner's name
     "scorecard_logo": True,       # logo at the left of the score card
+    # Score card table
+    "sc_row_color": "#173a8c",    # band behind each player's name
+    "sc_set_color": "#10285e",    # set score cells
+    "sc_current_color": "#2f63e0",  # the set being played
+    "sc_line_color": "#ffffff",   # lines between rows and cells
+    "sc_line": 2,                 # px line thickness (0 = none)
+    "sc_country": True,           # country code after the name
+    "sc_seeds": True,             # seed after the country (from the LTA order of play)
+    "sc_server": True,            # marker beside the player serving
+    "sc_match_time": True,        # "Match time 47 mins" along the bottom
+    "sc_court": True,             # court name under the image
 }
 GFX_INT_LIMITS = {
     "panel_opacity": (0, 100), "width": (600, 1880), "height": (60, 300), "bottom": (0, 900),
     "split": (25, 75), "step": (0, 80), "bar": (0, 40), "logo_height": (20, 200),
-    "name_size": (16, 90), "speed": (25, 400),
+    "name_size": (16, 90), "speed": (25, 400), "sc_line": (0, 6),
 }
-GFX_COLOUR_KEYS = ("panel_color", "accent_color", "text_color", "sub_text_color")
-GFX_BOOL_KEYS = ("uppercase", "show_flags", "winner_score", "scorecard_logo")
+GFX_COLOUR_KEYS = ("panel_color", "accent_color", "text_color", "sub_text_color",
+                   "sc_row_color", "sc_set_color", "sc_current_color", "sc_line_color")
+GFX_BOOL_KEYS = ("uppercase", "show_flags", "winner_score", "scorecard_logo",
+                 "sc_country", "sc_seeds", "sc_server", "sc_match_time", "sc_court")
 
 
 def _clean_gfx_style(values):
@@ -2479,7 +2492,8 @@ SAMPLE_MATCH = {
     "player1_full": "TAYLOR, Alex (GBR)", "player2_full": "MORGAN, Sam (GBR)",
     "set1_p1": "6", "set1_p2": "4", "set1_tb": "", "set2_p1": "4", "set2_p2": "3", "set2_tb": "",
     "sets_played_count": 2, "game1": "30", "game2": "15", "player2serve": "1",
-    "winner": "", "winner_name": "",
+    "winner": "", "winner_name": "", "seed1": "1", "seed2": "",
+    "clock_start": 0, "clock_end": 0,   # the page runs a made-up 47 minutes for the sample
 }
 
 @app.route('/media/<name>', methods=['GET'])
@@ -7524,14 +7538,78 @@ def bumper_match(ms, current):
     return upcoming[0] if upcoming else current
 
 
+def match_clock(m):
+    """
+    (start, end) epoch seconds of a match for the score card's match time; end is 0 while it is
+    still being played and start is 0 when unknown. Umpire app / courtside scoring knows when the
+    match started; for feed matches it is the first score change we saw.
+    """
+    mid = str(m.get("matchid") or "")
+    status = classify_match_status(m)
+    if not mid or manager is None or (status not in ("LIVE", "COMPLETED") and "SUSPEND" not in status):
+        return 0, 0
+    state = manager.manual_scores.get(mid)
+    if state and state.get("started_at"):
+        return int(state["started_at"]), int(state.get("ended_at") or 0)
+    # Warm-up and scheduled rows come before play starts
+    not_started = ("WARM", "SCHED", "PLAN", "NOT STARTED", "UPCOMING", "STARTING")
+    history = [h for h in manager.get_match_history(mid)
+               if not any(k in str(h.get("matchstatus") or "").upper() for k in not_started)]
+    if not history:
+        return 0, 0
+    start = int(history[0]["ts"] or 0)
+    end = int(history[-1]["ts"] or 0) if status == "COMPLETED" else 0
+    if end and not 0 < end - start < 8 * 3600:
+        return 0, 0
+    return start, end
+
+
+def match_seeds(m):
+    """("1", "") style seeds for each side from the LTA order of play (blank if unseeded or not linked)."""
+    entries = lta_schedule.get("matches", []) if isinstance(lta_schedule, dict) else []
+    key, mid = m.get("lta_key"), str(m.get("matchid") or "")
+    entry = next((e for e in entries if e.get("key") == key), None) if key else None
+    orientation = 1
+    if entry is None:
+        entry = next((e for e in entries if e.get("tt_matchid") and e.get("tt_matchid") == mid), None)
+        if entry is not None:
+            orientation = lta_orientation(m, entry) or 1
+    if entry is None:
+        return "", ""
+    seeds = []
+    for side in entry.get("sides", [])[:2]:
+        found = []
+        for p in side:
+            s = str(p.get("seed") or "").strip()
+            if s and s not in found:
+                found.append(s)
+        seeds.append("/".join(found))
+    seeds += [""] * (2 - len(seeds))
+    return (seeds[0], seeds[1]) if orientation == 1 else (seeds[1], seeds[0])
+
+
+def gfx_match(m):
+    """A copy of a match with the extra score card detail: seeds and match start/end time."""
+    if not m:
+        return m
+    out = dict(m)
+    out["seed1"], out["seed2"] = match_seeds(m)
+    out["clock_start"], out["clock_end"] = match_clock(m)
+    return out
+
+
 def gfx_matches(court=None, matchid=None):
     """{"current": match for the score card / winner, "next": match for the bumper}."""
     if matchid:
-        m = resolve_match(matchid=matchid)
-        return {"current": m, "next": m}
+        m = gfx_match(resolve_match(matchid=matchid))
+        return {"current": m, "next": m, "now": int(time.time())}
     ms = court_match_list(court)
     current = pick_court_match(ms) if ms else None
-    return {"current": current, "next": bumper_match(ms, current)}
+    nxt = bumper_match(ms, current)
+    same = nxt is current
+    current = gfx_match(current)
+    # "now" lets the page correct for a playout machine whose clock is off when it runs the match time
+    return {"current": current, "next": current if same else gfx_match(nxt), "now": int(time.time())}
 
 
 @app.route('/api/v1/court/<path:court>/gfx', methods=['GET'])

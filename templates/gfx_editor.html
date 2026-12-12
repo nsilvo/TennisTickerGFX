@@ -125,7 +125,22 @@ input[type=range] { width: 100%; }
                 <div class="check-row"><input type="checkbox" name="uppercase" id="uppercase" {% if style.uppercase %}checked{% endif %}><label for="uppercase">Capital letters</label></div>
                 <div class="check-row"><input type="checkbox" name="show_flags" id="show_flags" {% if style.show_flags %}checked{% endif %}><label for="show_flags">Show flags</label></div>
                 <div class="check-row"><input type="checkbox" name="winner_score" id="winner_score" {% if style.winner_score %}checked{% endif %}><label for="winner_score">Final score on the winner graphic</label></div>
+
+                <h4>Score card</h4>
+                <div class="grid2">
+                    <div><label for="sc_row_color">Name rows</label><input type="color" name="sc_row_color" id="sc_row_color" value="{{ style.sc_row_color }}"></div>
+                    <div><label for="sc_set_color">Set cells</label><input type="color" name="sc_set_color" id="sc_set_color" value="{{ style.sc_set_color }}"></div>
+                    <div><label for="sc_current_color">Set being played</label><input type="color" name="sc_current_color" id="sc_current_color" value="{{ style.sc_current_color }}"></div>
+                    <div><label for="sc_line_color">Table lines</label><input type="color" name="sc_line_color" id="sc_line_color" value="{{ style.sc_line_color }}"></div>
+                </div>
+                <label for="sc_line">Line thickness: <span data-show="sc_line">{{ style.sc_line }}</span> px</label>
+                <input type="range" name="sc_line" id="sc_line" min="0" max="6" value="{{ style.sc_line }}">
                 <div class="check-row"><input type="checkbox" name="scorecard_logo" id="scorecard_logo" {% if style.scorecard_logo %}checked{% endif %}><label for="scorecard_logo">Image on the score card</label></div>
+                <div class="check-row"><input type="checkbox" name="sc_court" id="sc_court" {% if style.sc_court %}checked{% endif %}><label for="sc_court">Court name</label></div>
+                <div class="check-row"><input type="checkbox" name="sc_country" id="sc_country" {% if style.sc_country %}checked{% endif %}><label for="sc_country">Country after each name</label></div>
+                <div class="check-row"><input type="checkbox" name="sc_seeds" id="sc_seeds" {% if style.sc_seeds %}checked{% endif %}><label for="sc_seeds">Seeds (from the LTA order of play)</label></div>
+                <div class="check-row"><input type="checkbox" name="sc_server" id="sc_server" {% if style.sc_server %}checked{% endif %}><label for="sc_server">Marker beside the player serving</label></div>
+                <div class="check-row"><input type="checkbox" name="sc_match_time" id="sc_match_time" {% if style.sc_match_time %}checked{% endif %}><label for="sc_match_time">Match time</label></div>
 
                 <h4>Size and position</h4>
                 <div class="grid2">
@@ -190,8 +205,7 @@ window.addEventListener('resize', scalePreview);
 new ResizeObserver(scalePreview).observe(wrap);
 scalePreview();
 
-const STYLE_KEYS = ['panel_color','panel_opacity','accent_color','text_color','sub_text_color','font','uppercase','width','height',
-                    'bottom','split','step','bar','logo_height','name_size','speed','show_flags','winner_score','scorecard_logo'];
+const STYLE_KEYS = {{ style.keys() | list | tojson }};
 function formStyle(){
     const s = {};
     STYLE_KEYS.forEach(k => {
