@@ -30,6 +30,8 @@
   "devDependencies": {
     "@types/node": "^22.20.8",
     "@types/react": "~19.3.0",
+    "eslint": "^9.0.0",
+    "eslint-config-expo": "~58.0.4",
     "patch-package": "^8.0.1",
     "tsx": "^4.23.15",
     "typescript": "~6.0.3"
@@ -42,7 +44,8 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p scripts",
     "test": "python3 scripts/make_parity_vectors.py .. 250 scripts/parity-vectors.json && tsx scripts/parity.ts",
     "test:e2e": "tsx scripts/e2e.ts",
-    "postinstall": "patch-package"
+    "postinstall": "patch-package",
+    "lint": "expo lint"
   },
   "private": true
 }

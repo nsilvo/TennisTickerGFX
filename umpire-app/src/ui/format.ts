@@ -14,26 +14,8 @@ export function statusLabel(state: S.State | null): string {
   return { warmup: 'Warm-up', live: 'Live', suspended: 'Suspended', finished: 'Finished' }[state.status];
 }
 
-/**
- * Which end each side is at: number of changes of ends so far (odd games in each set,
- * every 6 points in a tiebreak). Odd -> the players have swapped from where they started.
- */
-export function changeovers(state: S.State | null): number {
-  if (!state) return 0;
-  const r = state.rules;
-  let n = 0;
-  state.sets.forEach(([a, b, tb]) => {
-    n += Math.ceil((a + b) / 2);
-    if (tb !== null && tb !== undefined) {
-      const target = r.tiebreak_points;
-      const played = tb + (r.tiebreak_sudden_death ? target : Math.max(target, tb + 2));
-      n += Math.floor((played - 1) / 6);
-    }
-  });
-  n += Math.ceil((state.games[0] + state.games[1]) / 2);
-  if (S.inTiebreak(state)) n += Math.floor((state.points[0] + state.points[1]) / 6);
-  return n;
-}
+/** Changes of ends so far (kept with the other court logic). */
+export { changeovers } from './matchview';
 
 export function shortName(full: string): string {
   // "SMITH, John" -> "Smith"; doubles "A / B" kept short

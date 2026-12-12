@@ -56,7 +56,16 @@ CREATE TABLE IF NOT EXISTS events (
   attempts INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS events_by_match ON events(matchid, seq);
 CREATE INDEX IF NOT EXISTS events_pending ON events(sent, matchid);
+CREATE TABLE IF NOT EXISTS notes (
+  id TEXT PRIMARY KEY, matchid TEXT NOT NULL, kind TEXT NOT NULL, data TEXT NOT NULL, at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS notes_by_match ON notes(matchid, at);
 `;
+
+/**
+ * Things the umpire records that don't change the score (a let, a timer adjustment, a colour
+ * or ends change). Kept on the device and shown in the match log; not sent to the server yet.
+ */
+export interface LocalNote { id: string; matchid: string; kind: string; data: Record<string, unknown>; at: number }
 
 type Row = Record<string, any>;
 
@@ -270,6 +279,19 @@ export class Store {
     });
     this.emit(matchid);
     return hash;
+  }
+
+  // ---- notes (non-scoring log) -----------------------------------------------------------
+  async addNote(matchid: string, kind: string, data: Record<string, unknown> = {}, atMs?: number) {
+    const note: LocalNote = { id: this.p.uuid(), matchid, kind, data, at: Math.round(atMs ?? this.p.now()) };
+    await this.lock.run(() => this.p.db.run('INSERT INTO notes (id, matchid, kind, data, at) VALUES (?, ?, ?, ?, ?)',
+                                            [note.id, matchid, kind, JSON.stringify(data), note.at]));
+    this.emit(matchid);
+    return note;
+  }
+  async notes(matchid: string): Promise<LocalNote[]> {
+    const rows = await this.p.db.all<Row>('SELECT * FROM notes WHERE matchid=? ORDER BY at, rowid', [matchid]);
+    return rows.map(r => ({ ...(r as LocalNote), data: JSON.parse(r.data) }));
   }
 
   async archive(matchid: string, archived = true) {

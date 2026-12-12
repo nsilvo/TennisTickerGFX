@@ -1,0 +1,60 @@
+/** A running break timer with the umpire's controls: -10 s, +10 s, pause/resume, restart, set time, end now. */
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { mmss, PlayerColour, remaining, TimerState } from './matchview';
+import { C } from './theme';
+
+export function TimerPanel({ timer, nowMs, left, right, onAdjust, onPause, onResume, onRestart, onSetTime, onEnd, overlay }: {
+  timer: TimerState; nowMs: number;
+  left?: { initials: string; colour: PlayerColour }; right?: { initials: string; colour: PlayerColour };
+  onAdjust: (deltaMs: number) => void; onPause: () => void; onResume: () => void; onRestart: () => void;
+  onSetTime: () => void; onEnd: () => void; overlay?: boolean;
+}) {
+  const left_ms = remaining(timer, nowMs);
+  const over = left_ms <= 0;
+  const warn = !over && left_ms <= 15000;
+  const blink = over && Math.floor(nowMs / 500) % 2 === 0;
+  return (
+    <View style={[ts.wrap, overlay && ts.overlay, over && { borderColor: C.red }, blink && { backgroundColor: '#fff1ef' }]}>
+      <View style={ts.top}>
+        {left ? <View style={[ts.end, { backgroundColor: left.colour.hex }]}><Text style={[ts.endText, { color: left.colour.ink }]}>{left.initials}</Text></View> : null}
+        <View style={{ flex: 1, alignItems: 'center' }}>
+          <Text style={ts.kind}>{timer.label.toUpperCase()}{timer.paused ? ' · PAUSED' : ''}</Text>
+          <Text style={[ts.time, warn && { color: C.amber }, over && { color: C.red }]}>{over ? 'TIME' : mmss(left_ms)}</Text>
+          {over ? <Text style={ts.over}>over by {mmss(-left_ms).replace('-', '')}</Text> : null}
+        </View>
+        {right ? <View style={[ts.end, { backgroundColor: right.colour.hex }]}><Text style={[ts.endText, { color: right.colour.ink }]}>{right.initials}</Text></View> : null}
+      </View>
+      <View style={ts.row}>
+        <Ctl label="−10s" onPress={() => onAdjust(-10000)} />
+        <Ctl label="+10s" onPress={() => onAdjust(10000)} />
+        <Ctl label={timer.paused ? 'Resume' : 'Pause'} onPress={timer.paused ? onResume : onPause} strong />
+        <Ctl label="Restart" onPress={onRestart} />
+        <Ctl label="Set" onPress={onSetTime} />
+        <Ctl label="End" onPress={onEnd} danger />
+      </View>
+    </View>
+  );
+}
+
+function Ctl({ label, onPress, strong, danger }: { label: string; onPress: () => void; strong?: boolean; danger?: boolean }) {
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`Timer ${label}`}
+      style={({ pressed }) => [ts.ctl, strong && { backgroundColor: C.green, borderColor: C.green }, pressed && { opacity: 0.7 }]}>
+      <Text style={[ts.ctlText, strong && { color: '#fff' }, danger && { color: C.red }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+const ts = StyleSheet.create({
+  wrap: { backgroundColor: C.panel, borderRadius: 16, borderWidth: 2, borderColor: C.ball, padding: 10, gap: 8 },
+  overlay: { shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 10, shadowOffset: { width: 0, height: 3 }, elevation: 6 },
+  top: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  end: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  endText: { fontWeight: '900', fontSize: 14 },
+  kind: { fontSize: 12, fontWeight: '900', color: C.inkSoft, letterSpacing: 1 },
+  time: { fontSize: 46, fontWeight: '900', color: C.ink, fontVariant: ['tabular-nums'], lineHeight: 52 },
+  over: { fontSize: 12, fontWeight: '800', color: C.red },
+  row: { flexDirection: 'row', gap: 6 },
+  ctl: { flex: 1, minHeight: 44, borderRadius: 10, borderWidth: 1, borderColor: C.line, backgroundColor: C.page, alignItems: 'center', justifyContent: 'center' },
+  ctlText: { fontSize: 14, fontWeight: '800', color: C.ink },
+});

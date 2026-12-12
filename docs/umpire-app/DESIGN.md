@@ -546,10 +546,16 @@ The app is in `umpire-app/` (Expo SDK 58). Built and tested:
   * a device clock 10 minutes fast;
   * a referee takeover.
 
+Added in the second build (see [REQUIREMENTS.md](REQUIREMENTS.md), build steps 1–3):
+
+* tabs, colour-coded players, the court picture and the tablet layout;
+* break timers and the match clock;
+* Let and the Log tab.
+
 Not built yet:
 
-* timers (shot clock, changeover, warm-up);
-* Let;
+* the shot clock and warm-up timer;
+* sending non-scoring notes (lets, timer changes) to the server;
 * fault types and placement;
 * doubles serving order;
 * biometrics;
