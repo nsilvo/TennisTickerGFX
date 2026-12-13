@@ -11,6 +11,7 @@ import { Banner, Button, Segmented, Sheet, SheetOption, SyncPill } from '../../.
 import { useAuth, useLocalMatch, useTick, useUmpire } from '../../../ui/context';
 import { Court } from '../../../ui/Court';
 import { DoublesOrder, Pair } from '../../../ui/DoublesOrder';
+import { BallIcon, RacketIcon } from '../../../ui/Icons';
 import { setsLine, shortName } from '../../../ui/format';
 import { LogPanel } from '../../../ui/LogPanel';
 import * as V from '../../../ui/matchview';
@@ -25,8 +26,11 @@ const TABS: { key: Tab; label: string }[] = [
   { key: 'stats', label: 'Stats' }, { key: 'log', label: 'Log' }, { key: 'match', label: 'Match' },
 ];
 type SheetKind = null | 'detail1' | 'detail2' | 'end' | 'correct' | 'timer_set' | 'clock_start' | 'order' | 'violation' | 'player_break';
-/** A notice over the court that stays until the umpire taps it. */
-interface Notice { kind: 'ends' | 'balls'; title: string; detail: string }
+/**
+ * A notice for something the umpire must tell the players or act on. It stays on screen, on
+ * every tab, until the umpire taps it, and the tap is logged as called.
+ */
+interface Notice { kind: 'ends' | 'balls' | 'time' | 'call'; title: string; detail: string; say?: string }
 const SCORING: EventType[] = ['point', 'ace', 'fault', 'game', 'penalty'];
 
 export default function Scoring() {
@@ -57,6 +61,7 @@ export default function Scoring() {
   const [vio, setVio] = useState<{ kind: V.ViolationKind; side: 1 | 2; offence: string; penalty: V.Penalty | null }>({ kind: 'code', side: 1, offence: '', penalty: null });
   const [breakKind, setBreakKind] = useState<V.PlayerBreak>('toilet');
   const fired = useRef<Record<string, boolean>>({});
+  const lastLeft = useRef<{ key: string; left: number } | null>(null);
   useTick(timer || shot ? 250 : 1000);
 
   const now = useCallback(() => umpire.api.serverNow(), [umpire]);
@@ -83,20 +88,47 @@ export default function Scoring() {
   const setTimer = useCallback((t: V.TimerState | null) => { setTimerState(t); void umpire.store.setKv(V.timerKey(matchid), t); }, [umpire, matchid]);
   const note = useCallback((kind: string, data: Record<string, unknown> = {}) => umpire.store.addNote(matchid, kind, data, now()), [umpire, matchid, now]);
 
-  // Timer warnings: haptic at 30 s and 15 s, then at 0 ("Time")
+  // Timer warnings: haptic at 30 s and 15 s (the warm-up: at 1 minute), then at 0 ("Time").
+  // The umpire's calls go up as notices: "One minute" in the warm-up, "Time" when a timer runs
+  // out. When the warm-up runs out the match is put in progress at once.
   const nowMs = now();
+  const status = match?.state?.status;
   useEffect(() => {
     if (!timer) return;
     const left = V.remaining(timer, nowMs);
     const key = String(timer.startedAtMs);
-    for (const [mark, kind] of [[30000, 'w30'], [15000, 'w15'], [0, 'time']] as const) {
+    const warmup = timer.kind === 'warmup';
+    const marks = warmup ? [[60000, 'w60'], [0, 'time']] as const : [[30000, 'w30'], [15000, 'w15'], [0, 'time']] as const;
+    const notices: Notice[] = [];
+    // Left at the last check of this timer on this screen: a mark only raises a notice when the
+    // timer is seen to pass it, not when the screen reopens long after
+    const seen = lastLeft.current?.key === key ? lastLeft.current.left : null;
+    lastLeft.current = { key, left };
+    for (const [mark, kind] of marks) {
       const id = `${key}:${kind}`;
       if (left <= mark && !fired.current[id] && timer.totalMs > mark) {
         fired.current[id] = true;
         void Haptics.notificationAsync(mark === 0 ? Haptics.NotificationFeedbackType.Error : Haptics.NotificationFeedbackType.Warning);
+        const passed = seen !== null && seen > mark;
+        if (kind === 'w60' && passed) notices.push({ kind: 'time', title: 'ONE MINUTE', detail: 'Warm-up: 1 minute left.', say: 'One minute' });
+        if (kind === 'time' && (warmup || passed)) {
+          notices.push({ kind: 'time', title: 'TIME', say: 'Time',
+            detail: warmup ? (status === 'warmup' ? 'The warm-up is over. The match is now in progress.' : 'The warm-up is over.') : `${timer.label} is over.` });
+        }
       }
     }
-  });
+    const startMatch = warmup && left <= 0 && status === 'warmup' && !fired.current[`${key}:live`];
+    if (startMatch) fired.current[`${key}:live`] = true;
+    if (!notices.length && !startMatch) return;
+    void (async () => {
+      if (notices.length) setAlerts(a => [...a, ...notices]);
+      if (!startMatch) return;
+      await note('timer_end', { label: timer.label, early: false, text: '0:00' });
+      setTimer(null);
+      try { setMatch(await umpire.score(matchid, 'status', { status: 'live' })); }
+      catch (e) { Alert.alert('Could not start the match', String((e as Error).message || e)); }
+    })();
+  }, [timer, nowMs, status, note, setTimer, setMatch, umpire, matchid]);
   // Shot clock: one haptic when the time between points runs out
   useEffect(() => {
     if (!shot || V.shotLeft(shot, nowMs) > 0) return;
@@ -206,6 +238,7 @@ export default function Scoring() {
       if (haptic === 'undo') void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
       if (SCORING.includes(type) && timer) endTimer(true);         // scoring is never blocked by a timer
       if (type === 'undo' && timer) endTimer(true);
+      if (type === 'status' && timer?.kind === 'warmup') endTimer(V.remaining(timer, now()) > 0);
       const next = m.state;
       if (type === 'undo') { setShot(null); setAlerts([]); }
       if (next && SCORING.includes(type)) {
@@ -230,7 +263,7 @@ export default function Scoring() {
             queue.push({ kind: 'balls', title: 'NO NEW BALLS YET', detail: 'A ball change is due, but not before a tie-break. New balls at the start of the 2nd game of the next set.' });
           }
         }
-        if (queue.length) setAlerts(queue);
+        if (queue.length) setAlerts(a => [...a, ...queue]);
         // Time between points: runs after a point within a game; a 2nd serve, a game end or a
         // change of ends waits for the umpire to start it
         if (prefs.shotClock && pointDone && !gameDone && !b && !next.winner) setShot(V.startShot(prefs.breaks.shot_clock, now()));
@@ -339,8 +372,15 @@ export default function Scoring() {
     } else if (vioPenalty === 'point') void act('penalty', { side: 3 - side, ...detail });
     else if (vioPenalty === 'game') void act('game', { side: 3 - side, ...detail });
     else void act('fault', detail);
-    setEndsBanner(vioAnnounce.toUpperCase());
-    setTimeout(() => setEndsBanner(''), 4000);
+    setAlerts(a => [...a, { kind: 'call', title: kind === 'code' ? 'CODE VIOLATION' : 'TIME VIOLATION', detail: offence === 'Time violation' ? '' : offence, say: vioAnnounce }]);
+  };
+  // The umpire taps a notice once it has been called or done: that is logged
+  const confirmNotice = () => {
+    const n = alerts[0];
+    if (!n) return;
+    setAlerts(a => a.slice(1));
+    void note('called', { title: n.title, ...(n.say ? { say: n.say } : {}) });
+    void Haptics.selectionAsync();
   };
 
   // ---- tabs ------------------------------------------------------------------------------
@@ -380,10 +420,13 @@ export default function Scoring() {
                     style={({ pressed }) => [st.pointBtn, { backgroundColor: cols[side - 1].hex }, pressed && { opacity: 0.8 }]}>
                     <Text style={[st.pointIni, { color: cols[side - 1].ink }]}>{ini[side - 1]}</Text>
                     <Text style={[st.pointName, { color: cols[side - 1].ink }]} numberOfLines={2}>{short[side - 1]}</Text>
-                    <Text style={[st.pointLabel, { color: cols[side - 1].ink }]}>
-                      {state.server === side ? (dv ? `● ${pname(dv.server[0], dv.server[1]).toUpperCase()} SERVING` : '● SERVING')
-                        : dv ? `${pname(dv.receiver[0], dv.receiver[1]).toUpperCase()} RECEIVING` : 'POINT'}
-                    </Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      {state.server === side ? <BallIcon size={20} /> : <RacketIcon size={24} color={cols[side - 1].ink} />}
+                      <Text style={[st.pointLabel, { color: cols[side - 1].ink }]}>
+                        {state.server === side ? (dv ? `${pname(dv.server[0], dv.server[1]).toUpperCase()} SERVING` : 'SERVING')
+                          : dv ? `${pname(dv.receiver[0], dv.receiver[1]).toUpperCase()} RECEIVING` : 'RECEIVING'}
+                      </Text>
+                    </View>
                   </Pressable>
                 ))}
               </View>
@@ -397,16 +440,6 @@ export default function Scoring() {
                   <TimerPanel overlay timer={timer} nowMs={nowMs} left={sideInfo(left)} right={sideInfo(right)} countUp={prefs.countUp} {...timerControls} />
                 </View>
               </View>
-            ) : null}
-            {alerts.length ? (
-              <Pressable style={st.noticeWrap} onPress={() => setAlerts(alerts.slice(1))} accessibilityRole="button"
-                accessibilityLabel={`${alerts[0].title}. Tap to dismiss`}>
-                <View style={[st.notice, alerts[0].kind === 'balls' && { borderColor: C.ball }]}>
-                  <Text style={st.noticeTitle}>{alerts[0].title}</Text>
-                  <Text style={st.noticeDetail}>{alerts[0].detail}</Text>
-                  <Text style={st.noticeTap}>Tap to dismiss{alerts.length > 1 ? ` · ${alerts.length - 1} more` : ''}</Text>
-                </View>
-              </Pressable>
             ) : null}
           </View>
           <View style={st.row}>
@@ -437,6 +470,7 @@ export default function Scoring() {
     <ScrollView contentContainerStyle={st.pad}>
       <Text style={st.section}>Play</Text>
       <View style={st.grid}>
+        {state.status === 'warmup' && timer?.kind !== 'warmup' ? off(`Start warm-up timer (${V.mmss(prefs.breaks.warmup * 1000)})`, 'Counts down, with a warning at 1 minute left', () => { endTimer(true); begin('warmup'); }) : null}
         {state.status === 'warmup' ? off('Start match', 'End the warm-up (the first point also does this)', () => act('status', { status: 'live' })) : null}
         {state.status === 'live' && !finished ? off('Suspend play', 'Rain, light or medical. The match clock stops.', () => act('status', { status: 'suspended' })) : null}
         {state.status === 'suspended' ? off('Resume play', 'The match clock starts again', () => act('status', { status: 'live' })) : null}
@@ -519,6 +553,7 @@ export default function Scoring() {
         <TimerPanel timer={timer} nowMs={nowMs} left={sideInfo(left)} right={sideInfo(right)} countUp={prefs.countUp} {...timerControls} />
       ) : (
         <View style={st.row}>
+          {state.status === 'warmup' ? <Button title={`Warm-up ${V.mmss(prefs.breaks.warmup * 1000)}`} variant="ball" style={{ flex: 1 }} onPress={() => begin('warmup')} /> : null}
           <Button title={`Changeover ${V.mmss(prefs.breaks.changeover * 1000)}`} variant="secondary" style={{ flex: 1 }} onPress={() => begin('changeover')} />
           <Button title={`Set break ${V.mmss(prefs.breaks.set_break * 1000)}`} variant="secondary" style={{ flex: 1 }} onPress={() => begin('set_break')} />
         </View>
@@ -529,9 +564,10 @@ export default function Scoring() {
             variant="secondary" style={{ flex: 1 }} disabled={finished} onPress={() => openBreak(k)} />
         ))}
       </View>
-      <Text style={st.hint}>Changeover and set break timers start by themselves. Toilet, change of attire and medical time-out timers are per player. Scoring the next point ends any timer.</Text>
+      <Text style={st.hint}>The warm-up countdown starts with the warm-up and flashes at 1 minute left. Changeover and set break timers start by themselves. Toilet, change of attire and medical time-out timers are per player. Scoring the next point ends any timer.</Text>
       <Text style={st.section}>Times for this match</Text>
       <View style={st.card}>
+        {stepper('Warm-up', prefs.breaks.warmup, v => setBreak('warmup', v), 30)}
         {stepper('Changeover', prefs.breaks.changeover, v => setBreak('changeover', v))}
         {stepper('Set break', prefs.breaks.set_break, v => setBreak('set_break', v))}
         {stepper('Between points', prefs.breaks.shot_clock, v => setBreak('shot_clock', v), 5)}
@@ -680,7 +716,24 @@ export default function Scoring() {
             players={[{ name: short[0], initials: ini[0], colour: cols[0], players: teamList(1) }, { name: short[1], initials: ini[1], colour: cols[1], players: teamList(2) }]}
             onClockPress={() => setTab('timers')} /> : null}
         </View>
-        <View style={{ flex: 1 }}>{body}</View>
+        <View style={{ flex: 1 }}>
+          {body}
+          {alerts.length ? (
+            <Pressable style={st.noticeWrap} onPress={confirmNotice} accessibilityRole="button"
+              accessibilityLabel={`${alerts[0].title}. ${alerts[0].say ? `Say: ${alerts[0].say}. ` : ''}Tap once done`}>
+              <View style={[st.notice, alerts[0].kind === 'balls' && { borderColor: C.ball },
+                (alerts[0].kind === 'time' || alerts[0].kind === 'call') && { borderColor: C.amber },
+                alerts[0].kind === 'time' && Math.floor(nowMs / 500) % 2 === 0 && { backgroundColor: C.amberSoft }]}>
+                <Text style={st.noticeTitle}>{alerts[0].title}</Text>
+                {alerts[0].say ? <Text style={st.noticeSay}>“{alerts[0].say}”</Text> : null}
+                {alerts[0].detail ? <Text style={st.noticeDetail}>{alerts[0].detail}</Text> : null}
+                <View style={st.noticeBtn}>
+                  <Text style={st.noticeTap}>{alerts[0].say ? 'Tap once called' : 'Tap once done'}{alerts.length > 1 ? ` · ${alerts.length - 1} more` : ''}</Text>
+                </View>
+              </View>
+            </Pressable>
+          ) : null}
+        </View>
         {!wide ? tabBar : null}
       </View>
 
@@ -810,7 +863,9 @@ const st = StyleSheet.create({
   notice: { backgroundColor: C.panel, borderRadius: 20, borderWidth: 5, borderColor: C.green, paddingVertical: 22, paddingHorizontal: 24, alignItems: 'center', maxWidth: 520, width: '100%' },
   noticeTitle: { fontSize: 34, fontWeight: '900', color: C.ink, letterSpacing: 1.5, textAlign: 'center' },
   noticeDetail: { fontSize: 16, fontWeight: '600', color: C.inkSoft, textAlign: 'center', marginTop: 8 },
-  noticeTap: { fontSize: 13, fontWeight: '800', color: C.green, marginTop: 14, letterSpacing: 0.5, textTransform: 'uppercase' },
+  noticeSay: { fontSize: 22, fontWeight: '800', color: C.ink, textAlign: 'center', marginTop: 10 },
+  noticeBtn: { marginTop: 16, backgroundColor: C.green, borderRadius: 999, paddingHorizontal: 18, paddingVertical: 9 },
+  noticeTap: { fontSize: 14, fontWeight: '900', color: '#fff', letterSpacing: 0.5, textTransform: 'uppercase' },
   shot: { flex: 1.4, minHeight: 48, borderRadius: 12, borderWidth: 2, borderColor: C.line, backgroundColor: C.panel, alignItems: 'center', justifyContent: 'center', paddingVertical: 2 },
   shotLabel: { fontSize: 10, fontWeight: '900', color: C.inkSoft, letterSpacing: 1 },
   shotTime: { fontSize: 22, fontWeight: '900', color: C.ink, fontVariant: ['tabular-nums'], lineHeight: 26 },

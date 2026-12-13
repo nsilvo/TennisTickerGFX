@@ -13,10 +13,16 @@ export function TimerPanel({ timer, nowMs, left, right, onAdjust, onPause, onRes
 }) {
   const left_ms = remaining(timer, nowMs);
   const over = left_ms <= 0;
-  const warn = !over && left_ms <= 15000;
-  const blink = over && Math.floor(nowMs / 500) % 2 === 0;
+  // The warm-up always counts down, and flashes from 1 minute left
+  const warmup = timer.kind === 'warmup';
+  if (warmup) countUp = false;
+  const lastMinute = warmup && !over && left_ms <= 60000;
+  const warn = !over && (lastMinute || left_ms <= 15000);
+  const flashOn = Math.floor(nowMs / 500) % 2 === 0;
+  const blink = over && flashOn;
   return (
-    <View style={[ts.wrap, overlay && ts.overlay, over && { borderColor: C.red }, blink && { backgroundColor: '#fff1ef' }]}>
+    <View style={[ts.wrap, overlay && ts.overlay, over && { borderColor: C.red }, blink && { backgroundColor: '#fff1ef' },
+      lastMinute && { borderColor: C.amber, borderWidth: 4 }, lastMinute && flashOn && { backgroundColor: C.amberSoft }]}>
       <View style={ts.top}>
         {left ? <View style={[ts.end, { backgroundColor: left.colour.hex }]}><Text style={[ts.endText, { color: left.colour.ink }]}>{left.initials}</Text></View> : null}
         <View style={{ flex: 1, alignItems: 'center' }}>
@@ -24,7 +30,9 @@ export function TimerPanel({ timer, nowMs, left, right, onAdjust, onPause, onRes
           <Text style={[ts.time, warn && { color: C.amber }, over && { color: C.red }]}>
             {countUp ? timerText(timer.totalMs, left_ms, true) : over ? 'TIME' : mmss(left_ms)}
           </Text>
-          {over ? <Text style={ts.over}>{countUp ? 'TIME · ' : ''}over by {mmss(-left_ms).replace('-', '')}</Text>
+          {lastMinute ? <Text style={[ts.minute, !flashOn && { opacity: 0.35 }]}>1 MINUTE LEFT · CALL “ONE MINUTE”</Text> : null}
+          {over && warmup ? <Text style={ts.over}>Call “Time”. Over by {mmss(-left_ms).replace('-', '')}</Text>
+            : over ? <Text style={ts.over}>{countUp ? 'TIME · ' : ''}over by {mmss(-left_ms).replace('-', '')}</Text>
             : countUp ? <Text style={ts.of}>of {mmss(timer.totalMs)} · {mmss(left_ms)} left</Text> : null}
         </View>
         {right ? <View style={[ts.end, { backgroundColor: right.colour.hex }]}><Text style={[ts.endText, { color: right.colour.ink }]}>{right.initials}</Text></View> : null}
@@ -59,6 +67,7 @@ const ts = StyleSheet.create({
   kind: { fontSize: 12, fontWeight: '900', color: C.inkSoft, letterSpacing: 1 },
   time: { fontSize: 46, fontWeight: '900', color: C.ink, fontVariant: ['tabular-nums'], lineHeight: 52 },
   over: { fontSize: 12, fontWeight: '800', color: C.red },
+  minute: { fontSize: 14, fontWeight: '900', color: C.amber, letterSpacing: 0.6 },
   of: { fontSize: 12, fontWeight: '700', color: C.inkSoft },
   row: { flexDirection: 'row', gap: 6 },
   ctl: { flex: 1, minHeight: 44, borderRadius: 10, borderWidth: 1, borderColor: C.line, backgroundColor: C.page, alignItems: 'center', justifyContent: 'center' },

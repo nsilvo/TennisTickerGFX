@@ -71,7 +71,7 @@ export interface MatchPrefs {
   colours: [string, string];
   input: 'court' | 'buttons';
   surface: Surface;
-  breaks: { changeover: number; set_break: number; shot_clock: number; toilet: number; attire: number; medical: number };   // seconds
+  breaks: { changeover: number; set_break: number; shot_clock: number; toilet: number; attire: number; medical: number; warmup: number };   // seconds
   clockStartMs: number | null;                        // umpire's correction of the start time
   countSuspensions: boolean;                          // rain/light delays count towards match time
   swapEnds: boolean;                                  // umpire's manual swap of ends on screen
@@ -79,7 +79,7 @@ export interface MatchPrefs {
   shotClock: boolean;                                 // time between points, started after each point
   balls: string;                                      // ball changes: '' (none), or "first/every" games, e.g. "7/9"
 }
-export const DEFAULT_BREAKS = (padel: boolean) => ({ changeover: 90, set_break: 120, shot_clock: padel ? 20 : 25, toilet: 180, attire: 180, medical: 180 });
+export const DEFAULT_BREAKS = (padel: boolean) => ({ changeover: 90, set_break: 120, shot_clock: padel ? 20 : 25, toilet: 180, attire: 180, medical: 180, warmup: 300 });
 export function defaultPrefs(padel: boolean): MatchPrefs {
   return {
     colours: ['blue', 'orange'], input: 'court', surface: padel ? 'padel' : 'hard',
@@ -141,7 +141,7 @@ export function serveCourt(state: S.State): 'deuce' | 'ad' {
 
 // ---- break timers ------------------------------------------------------------------------
 
-export type BreakKind = 'changeover' | 'set_break' | 'toilet' | 'attire' | 'medical' | 'custom';
+export type BreakKind = 'changeover' | 'set_break' | 'toilet' | 'attire' | 'medical' | 'warmup' | 'custom';
 export interface TimerState {
   kind: BreakKind;
   label: string;
@@ -154,7 +154,7 @@ export interface TimerState {
 }
 export const BREAK_LABEL: Record<BreakKind, string> = {
   changeover: 'Changeover', set_break: 'Set break', toilet: 'Toilet break', attire: 'Change of attire',
-  medical: 'Medical time-out', custom: 'Timer',
+  medical: 'Medical time-out', warmup: 'Warm-up', custom: 'Timer',
 };
 /** Breaks a player takes (counted per player). */
 export const PLAYER_BREAKS = ['toilet', 'attire', 'medical'] as const;
@@ -418,4 +418,60 @@ export function timerText(totalMs: number, leftMs: number, countUp: boolean): st
   if (!countUp) return mmss(Math.max(0, leftMs));
   const s = Math.max(0, Math.floor((totalMs - leftMs) / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+// ---- the umpire's score call ---------------------------------------------------------------
+
+const CALL_POINTS = ['Love', 'Fifteen', 'Thirty', 'Forty'];
+const CALL_NUMS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten',
+  'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
+const SET_ORD = ['first', 'second', 'third', 'fourth', 'fifth'];
+const num = (n: number) => CALL_NUMS[n] ?? String(n);
+const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+
+/**
+ * The score as the umpire calls it. In a game the server's score comes first ("Love–fifteen",
+ * "Fifteen all", "Deuce", "Advantage Smith"); in a tie-break the leader's points, then their
+ * name ("Three–two, Smith"); after a game, the game and the games score ("Game Smith. Smith
+ * leads 3 games to 2"). `score` is the short form for the screen, `words` what is said.
+ */
+export function scoreCall(state: S.State, names: [string, string]): { score: string; words: string; long?: boolean } | null {
+  if (state.status === 'warmup' && !state.log.length) return null;
+  const [p1, p2] = state.points;
+  const srv = (state.server === 2 ? 2 : 1) as 1 | 2;
+  const last = state.log[state.log.length - 1];
+  const name = (side: number) => names[side - 1];
+  if (state.winner) return { score: `GAME, SET AND MATCH ${name(state.winner).toUpperCase()}`, words: `Game, set and match ${name(state.winner)}`, long: true };
+
+  // Just after a game (or a set): the game call stands until the next point
+  if (last && p1 === 0 && p2 === 0 && (last.gw || last.tb)) {
+    const w = last.w as 1 | 2;
+    const [g1, g2] = state.games;
+    if (g1 === 0 && g2 === 0 && state.sets.length) {
+      const [a, b] = state.sets[state.sets.length - 1];
+      const sw = a > b ? 1 : 2, hi = Math.max(a, b), lo = Math.min(a, b);
+      const ord = SET_ORD[state.sets.length - 1] || `${state.sets.length}th`;
+      return { score: `GAME AND SET ${name(sw).toUpperCase()} · ${hi}–${lo}`, words: `Game and ${ord} set ${name(sw)}, ${hi} games to ${lo}`, long: true };
+    }
+    const lead = g1 === g2 ? 0 : g1 > g2 ? 1 : 2, hi = Math.max(g1, g2), lo = Math.min(g1, g2);
+    const games = lead ? `${name(lead)} leads ${hi} game${hi === 1 ? '' : 's'} to ${lo === 0 ? 'love' : lo}` : `${g1} game${g1 === 1 ? '' : 's'} all`;
+    return { score: `GAME ${name(w).toUpperCase()} · ${lead ? `${hi}–${lo}` : `${g1} ALL`}`, words: `Game ${name(w)}. ${games}`, long: true };
+  }
+  if (S.inTiebreak(state)) {
+    if (p1 === p2) return { score: p1 ? `${p1} ALL` : '0–0', words: p1 ? `${cap(num(p1))} all` : '' };
+    const lead = p1 > p2 ? 1 : 2, hi = Math.max(p1, p2), lo = Math.min(p1, p2);
+    return { score: `${hi}–${lo} ${name(lead).toUpperCase()}`, words: `${cap(num(hi))}–${num(lo)}, ${name(lead)}` };
+  }
+  const s = srv === 1 ? p1 : p2, r = srv === 1 ? p2 : p1;
+  if (s >= 3 && r >= 3) {
+    if (s === r) {
+      const deciding = S.decidingPoint(state);
+      return { score: 'DEUCE', words: deciding ? 'Deuce, deciding point' : 'Deuce' };
+    }
+    const adv = s > r ? srv : (3 - srv) as 1 | 2;
+    return { score: `AD ${name(adv).toUpperCase()}`, words: `Advantage ${name(adv)}` };
+  }
+  const short = (n: number) => (n === 0 ? '0' : ['', '15', '30', '40'][n]);
+  if (s === r) return { score: s ? `${short(s)} ALL` : '0–0', words: s ? `${CALL_POINTS[s]} all` : '' };
+  return { score: `${short(s)}–${short(r)}`, words: `${CALL_POINTS[s]}–${CALL_POINTS[r].toLowerCase()}` };
 }

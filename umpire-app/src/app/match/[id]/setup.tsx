@@ -6,7 +6,7 @@ import { Button, Card, Segmented } from '../../../ui/components';
 import { useLocalMatch, useUmpire } from '../../../ui/context';
 import { DoublesOrder, Pair } from '../../../ui/DoublesOrder';
 import { shortName } from '../../../ui/format';
-import { loadPrefs, MatchPrefs, prefsKey, sidePlayers } from '../../../ui/matchview';
+import { loadPrefs, MatchPrefs, mmss, prefsKey, sidePlayers, startTimer, timerKey } from '../../../ui/matchview';
 import { C } from '../../../ui/theme';
 
 type Choice = 'serve' | 'receive' | 'end' | 'defer';
@@ -56,11 +56,18 @@ export default function Setup() {
     try {
       // Starting ends from the toss, and the toss itself for the log, kept on this phone
       const saved = await umpire.store.getKv<MatchPrefs>(prefsKey(match.matchid));
-      await umpire.store.setKv(prefsKey(match.matchid), { ...loadPrefs(match.padel, saved), swapEnds: leftSide === 2 });
+      const prefs = { ...loadPrefs(match.padel, saved), swapEnds: leftSide === 2 };
+      await umpire.store.setKv(prefsKey(match.matchid), prefs);
       await umpire.start(match.matchid, { preset: chosen, firstServer: server, warmup, ...(doubles ? { doubles: { order, recv } } : {}) });
       await umpire.store.addNote(match.matchid, 'toss', {
         text: `${shortName(names[toss - 1])} won the toss and chose ${CHOICE_TEXT[choice]}; ${shortName(names[server - 1])} serves first, ${shortName(names[leftSide - 1])} starts at the umpire's left`,
       }, umpire.api.serverNow());
+      // The warm-up countdown starts with the warm-up
+      if (warmup) {
+        const t = startTimer('warmup', prefs.breaks.warmup, umpire.api.serverNow());
+        await umpire.store.setKv(timerKey(match.matchid), t);
+        await umpire.store.addNote(match.matchid, 'timer_start', { label: t.label, text: mmss(t.totalMs), kind: 'warmup' }, umpire.api.serverNow());
+      }
       router.replace(`/match/${encodeURIComponent(match.matchid)}`);
     } catch (e) {
       Alert.alert('Could not start', String((e as Error).message || e));

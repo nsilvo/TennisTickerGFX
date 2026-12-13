@@ -1,13 +1,15 @@
 /**
  * Top-down court as the chair umpire sees it: the net runs down the middle of the screen,
  * the player at the umpire's left end is on the left. Each half is tinted in that player's
- * colour with their initials; markers show where the server and receiver stand for the next
- * point, and the box the serve must land in is outlined. Tapping a half (anywhere, run-off
+ * colour with their initials; a ball marks where the server stands for the next point and a
+ * racket where the receiver stands, and the box the serve must land in is outlined. Tapping a half (anywhere, run-off
  * included) gives the point to the player at that end. In doubles all four players are
- * shown: the server and receiver by their own initials, and both partners at the net.
+ * shown: the server and receiver with their initials under the ball and racket, and both
+ * partners by their initials.
  */
 import { useRef, useState } from 'react';
 import { GestureResponderEvent, LayoutChangeEvent, Pressable, StyleSheet, Text, View } from 'react-native';
+import { BallIcon, RacketIcon } from './Icons';
 import { PlayerColour, Surface, SURFACES } from './matchview';
 
 // Metres. Tennis: 23.77 x 10.97 (doubles), singles 8.23 wide, service line 6.40 from the net.
@@ -148,17 +150,18 @@ export function Court(p: CourtProps) {
               </View>
             </>
           ) : null}
-          {/* Receiver */}
-          <View style={[st.marker, { width: marker, height: marker, borderRadius: marker / 2, left: X(receiverX) - marker / 2, top: Y(receiverY) - marker / 2,
-            backgroundColor: receiver.colour.hex, borderColor: '#fff' }]}>
-            <Text style={[st.markerText, { color: receiver.colour.ink, fontSize: marker * 0.36 }]}>{p.doubles ? p.doubles.receiver : receiver.initials}</Text>
+          {/* Receiver: a racket on their colour */}
+          <View accessibilityLabel={`${receiver.name} receiving`} style={[st.marker, { width: marker, height: marker, borderRadius: marker / 2,
+            left: X(receiverX) - marker / 2, top: Y(receiverY) - marker / 2, backgroundColor: receiver.colour.hex, borderColor: '#fff' }]}>
+            <RacketIcon size={marker * 0.78} color={receiver.colour.ink} />
           </View>
-          {/* Server, with the ball */}
-          <View style={[st.marker, { width: marker, height: marker, borderRadius: marker / 2, left: X(serverX) - marker / 2, top: Y(serverY) - marker / 2,
-            backgroundColor: server.colour.hex, borderColor: '#f4ff7a', borderWidth: 3 }]}>
-            <Text style={[st.markerText, { color: server.colour.ink, fontSize: marker * 0.36 }]}>{p.doubles ? p.doubles.server : server.initials}</Text>
-            <View style={[st.ball, { right: -4, top: -4 }]} />
+          {p.doubles ? <Text style={[st.who, { left: X(receiverX) - 30, top: Y(receiverY) + marker / 2 + 1 }]}>{p.doubles.receiver}</Text> : null}
+          {/* Server: the ball, ringed in their colour */}
+          <View accessibilityLabel={`${server.name} serving`} style={[st.marker, { width: marker, height: marker, borderRadius: marker / 2,
+            left: X(serverX) - marker / 2, top: Y(serverY) - marker / 2, borderWidth: 0 }]}>
+            <BallIcon size={marker} ring={server.colour.hex} />
           </View>
+          {p.doubles ? <Text style={[st.who, { left: X(serverX) - 30, top: Y(serverY) + marker / 2 + 1 }]}>{p.doubles.server}</Text> : null}
           <Text style={[st.serveTag, serverOnLeft ? { left: 8 } : { right: 8 }, { bottom: 6 }]}>
             {p.secondServe ? '2ND SERVE' : '1ST SERVE'} · {p.serveCourt === 'deuce' ? 'DEUCE' : 'AD'} COURT
           </Text>
@@ -180,6 +183,7 @@ const st = StyleSheet.create({
   marker: { position: 'absolute', alignItems: 'center', justifyContent: 'center', borderWidth: 2,
     shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 3 },
   markerText: { fontWeight: '900' },
-  ball: { position: 'absolute', width: 13, height: 13, borderRadius: 7, backgroundColor: '#e3f23d', borderWidth: 1.5, borderColor: '#8a9a12' },
+  who: { position: 'absolute', width: 60, textAlign: 'center', color: '#fff', fontSize: 12, fontWeight: '900',
+    textShadowColor: 'rgba(0,0,0,0.6)', textShadowRadius: 3, textShadowOffset: { width: 0, height: 1 } },
   serveTag: { position: 'absolute', color: '#fff', fontSize: 11, fontWeight: '900', letterSpacing: 0.6, backgroundColor: 'rgba(0,0,0,0.35)', paddingHorizontal: 7, paddingVertical: 3, borderRadius: 6, overflow: 'hidden' },
 });

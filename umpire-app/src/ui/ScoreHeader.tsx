@@ -1,7 +1,11 @@
-/** Score header shown on every tab: colour chips, names, serve ball, sets, games, points, flags, match clock. */
+/**
+ * Score header shown on every tab: colour chips, names (a ball by the server, a racket by the
+ * receiver), sets, games, points, flags, the score as the umpire calls it, and the match clock.
+ */
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import * as S from '../engine/scoring';
-import { clockText, MatchClock, PlayerColour } from './matchview';
+import { BallIcon, RacketIcon } from './Icons';
+import { clockText, MatchClock, PlayerColour, scoreCall } from './matchview';
 import { C, R } from './theme';
 
 export interface HeaderPlayer {
@@ -25,6 +29,7 @@ export function ScoreHeader({ state, players, clock, compact, onClockPress }: {
   };
   const setTime = clock.setMs.length ? clock.setMs[clock.setMs.length - 1] : 0;
   const dbl = S.doublesView(state);
+  const call = scoreCall(state, [players[0].name, players[1].name]);
 
   return (
     <View style={hs.wrap}>
@@ -41,11 +46,13 @@ export function ScoreHeader({ state, players, clock, compact, onClockPress }: {
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
                     {p.players.map((n, i) => {
                       const serving = !finished && dbl?.server[0] === side && dbl.server[1] === i;
+                      const receiving = !finished && dbl?.receiver[0] === side && dbl.receiver[1] === i;
                       return (
                         <View key={i} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1 }}>
                           {i > 0 ? <Text style={hs.slash}>/</Text> : null}
                           <Text style={[hs.name, compact && { fontSize: 16 }, !serving && dbl?.server[0] === side && { color: C.inkSoft }]} numberOfLines={1}>{n}</Text>
-                          {serving ? <View style={hs.ball} accessibilityLabel={`${n} serving`} /> : null}
+                          {serving ? <BallIcon size={15} style={{ marginLeft: 1 }} /> : null}
+                          {receiving ? <RacketIcon size={18} color={C.inkSoft} /> : null}
                         </View>
                       );
                     })}
@@ -53,7 +60,8 @@ export function ScoreHeader({ state, players, clock, compact, onClockPress }: {
                 ) : (
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                     <Text style={[hs.name, compact && { fontSize: 16 }]} numberOfLines={1}>{p.name}</Text>
-                    {state.server === side && !finished ? <View style={hs.ball} accessibilityLabel="Serving" /> : null}
+                    {!finished ? (state.server === side ? <View accessibilityLabel="Serving"><BallIcon size={15} /></View>
+                      : <View accessibilityLabel="Receiving"><RacketIcon size={18} color={C.inkSoft} /></View>) : null}
                   </View>
                 )}
                 {flagText(side) ? <Text style={hs.flag}>{flagText(side)}</Text> : null}
@@ -78,7 +86,17 @@ export function ScoreHeader({ state, players, clock, compact, onClockPress }: {
         {state.status === 'warmup' ? <Text style={[hs.tag, { backgroundColor: C.ballSoft }]}>WARM-UP</Text> : null}
         {state.status === 'suspended' ? <Text style={[hs.tag, { backgroundColor: C.amberSoft, color: C.amber }]}>SUSPENDED</Text> : null}
         {tiebreak && !finished ? <Text style={hs.tag}>{S.inMatchTiebreak(state) ? 'MATCH TIEBREAK' : 'TIEBREAK'}</Text> : null}
-        <View style={{ flex: 1 }} />
+        {call ? (
+          <View style={hs.call} accessibilityLabel={`Call: ${call.words || call.score}`}>
+            {/* Game, set and match calls are long: the words alone, over two lines if need be */}
+            {call.long ? <Text style={[hs.callScore, { fontSize: 14, flexShrink: 1 }]} numberOfLines={2}>“{call.words}”</Text> : (
+              <>
+                <Text style={hs.callScore} numberOfLines={1}>{call.score}</Text>
+                {call.words ? <Text style={hs.callWords} numberOfLines={1}>“{call.words}”</Text> : null}
+              </>
+            )}
+          </View>
+        ) : <View style={{ flex: 1 }} />}
         <Pressable onPress={onClockPress} style={hs.clock} accessibilityLabel="Match time">
           <Text style={hs.clockLabel}>MATCH</Text>
           <Text style={[hs.clockValue, clock.pausedNow && { color: C.amber }]}>{clock.started ? clockText(clock.matchMs) : '–'}</Text>
@@ -104,7 +122,10 @@ const hs = StyleSheet.create({
   chipText: { fontSize: 13, fontWeight: '900' },
   name: { fontSize: 18, fontWeight: '800', color: C.ink, flexShrink: 1 },
   slash: { fontSize: 16, fontWeight: '700', color: C.faint },
-  ball: { width: 12, height: 12, borderRadius: 6, backgroundColor: C.ball, borderWidth: 2, borderColor: '#9fb02a' },
+  call: { flex: 1, minWidth: 150, flexDirection: 'row', alignItems: 'baseline', gap: 8, backgroundColor: C.panel, borderWidth: 1, borderColor: C.line,
+    borderRadius: 14, paddingHorizontal: 12, paddingVertical: 3 },
+  callScore: { fontSize: 17, fontWeight: '900', color: C.ink, fontVariant: ['tabular-nums'], flexShrink: 0 },
+  callWords: { fontSize: 13, fontWeight: '700', color: C.inkSoft, flexShrink: 1 },
   flag: { fontSize: 11, fontWeight: '900', color: C.amber, letterSpacing: 0.6, marginTop: 1 },
   set: { fontSize: 21, fontWeight: '700', color: C.faint, minWidth: 20, textAlign: 'center', fontVariant: ['tabular-nums'] },
   tb: { fontSize: 11 },

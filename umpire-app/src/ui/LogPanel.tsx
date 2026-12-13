@@ -28,6 +28,7 @@ export function describeNote(n: LocalNote): string {
     case 'colour': return `${d.name}: colour ${d.colour}`;
     case 'swap_ends': return 'Ends swapped on screen';
     case 'toss': return `Toss: ${d.text}`;
+    case 'called': return d.say ? `Called “${d.say}”` : `Done: ${String(d.title || '').toLowerCase()}`;
     case 'new_balls': return `New balls (change ${d.change})`;
     case 'balls_plan': return `Ball changes: ${d.text}`;
     case 'violation': return `${d.kind === 'time' ? 'Time violation' : `Code violation (${d.offence})`}: warning, ${d.name}`;
