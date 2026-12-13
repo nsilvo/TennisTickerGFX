@@ -307,6 +307,7 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
             --navy: {{ bug_style.accent_color }};
             --set-win-bg: {{ bug_style.set_win_bg_rgba }};
             --set-win-border: {{ bug_style.set_win_border_rgba }};
+            --serve-ball: {{ bug_style.serve_ball_color }};
         }
         #bug-logo-wrap { background: {{ bug_style.accent_color }}; }
         .game-box { background: {{ bug_style.accent_color }}; color: {{ bug_style.game_text_color }}; }
@@ -444,8 +445,8 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
                     <div class="player-left" data-row="${prefix}">
                         <span class="serve-ball ${isServing ? 'active' : ''}" data-key="serve_${prefix}">
                             <svg viewBox="0 0 100 100" class="serve-ball-icon" aria-hidden="true">
-                                <defs><clipPath id="ballClip-${prefix}"><circle cx="50" cy="50" r="48"/></clipPath></defs>
-                                <circle cx="50" cy="50" r="48" class="ball-fill"/>
+                                <defs><clipPath id="ballClip-${prefix}"><circle cx="50" cy="50" r="44"/></clipPath></defs>
+                                <circle cx="50" cy="50" r="45" class="ball-fill"/>
                                 <g clip-path="url(#ballClip-${prefix})">
                                     <path class="seam" d="M4 64 Q 34 54 42 4"/>
                                     <path class="seam" d="M96 36 Q 66 46 58 96"/>

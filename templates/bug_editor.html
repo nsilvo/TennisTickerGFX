@@ -155,6 +155,10 @@ input[type=range] { width: 100%; }
                         <input type="color" name="set_win_color" id="set_win_color" value="{{ style.set_win_color }}">
                     </div>
                     <div>
+                        <label for="serve_ball_color">Serve ball</label>
+                        <input type="color" name="serve_ball_color" id="serve_ball_color" value="{{ style.serve_ball_color }}">
+                    </div>
+                    <div>
                         <label for="row_opacity">Row opacity: <span id="op-val">{{ style.row_opacity }}</span>%</label>
                         <input type="range" name="row_opacity" id="row_opacity" min="0" max="100" value="{{ style.row_opacity }}"
                                oninput="document.getElementById('op-val').textContent = this.value">

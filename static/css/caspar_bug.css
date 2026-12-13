@@ -315,13 +315,17 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
     display: block;
 }
 
+/* Deeper yellow than a real ball (which vanishes on the light row), with a thin outline in the
+   name colour so it reads at 13px; the colour is set in the bug editor */
 .serve-ball-icon .ball-fill {
-    fill: #d9e82a;
+    fill: var(--serve-ball, #9db300);
+    stroke: var(--text-dark, #051b4a);
+    stroke-width: 7;
 }
 
 .serve-ball-icon .seam {
     fill: none;
     stroke: #ffffff;
-    stroke-width: 10;
+    stroke-width: 9;
     stroke-linecap: round;
 }

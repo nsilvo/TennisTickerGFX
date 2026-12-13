@@ -2171,6 +2171,7 @@ DEFAULT_BUG_STYLE = {
     "accent_color": "#051b4a",  # logo panel + current-game box background
     "game_text_color": "#ffffff",
     "set_win_color": "#3ddc84",
+    "serve_ball_color": "#9db300",  # serve ball (a deeper optic yellow, outlined in the text colour)
     "show_game_box": True,      # untick for matches without live point scoring
     "show_match_time": False,   # time played beside the score ("MATCH TIME 06:37")
     "match_time_label": "Match time",
@@ -2214,7 +2215,7 @@ def get_bug_style(overrides=None):
         style['offset_x'], style['offset_y'], style['row_opacity'] = 60, 60, 90
     if style['corner'] not in BUG_CORNERS:
         style['corner'] = "top-left"
-    for key in ("row_bg", "text_color", "accent_color", "game_text_color", "set_win_color"):
+    for key in ("row_bg", "text_color", "accent_color", "game_text_color", "set_win_color", "serve_ball_color"):
         if not HEX_COLOR_PATTERN.match(str(style[key])):
             style[key] = DEFAULT_BUG_STYLE[key]
     style['show_game_box'] = bool(style['show_game_box'])
@@ -2256,7 +2257,7 @@ def save_bug_style_from_form(form):
             return False, f"{key.replace('_', ' ').title()} must be a number."
         style[key] = max(0, min(limit, int(raw)))
 
-    for key in ("row_bg", "text_color", "accent_color", "game_text_color", "set_win_color"):
+    for key in ("row_bg", "text_color", "accent_color", "game_text_color", "set_win_color", "serve_ball_color"):
         raw = (form.get(key) or '').strip()
         if not HEX_COLOR_PATTERN.match(raw):
             return False, f"{key.replace('_', ' ').title()} must be a hex colour like #0e1f4d."
