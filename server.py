@@ -4269,6 +4269,11 @@ def umpire_events(actor, match_id):
         last_payload, last_status = apply_manual_action(match_id, {"action": "lease"}, actor)
         if last_status != 200:
             return jsonify(last_payload), last_status
+    # The match clock the app shows, so graphics show the same time (lease holder only)
+    if isinstance(body.get('status'), dict) and body['status'].get('clock'):
+        lease = store.get_lease(match_id)
+        if lease and lease.get('holder') == actor['holder']:
+            note_umpire_clock(match_id, body['status']['clock'])
     if last_payload is None:
         last_payload = {**manual_score_response(match_id, actor),
                         "hash": state_hash(manager.manual_scores.get(match_id))}
@@ -7693,19 +7698,140 @@ def bumper_match(ms, current):
     return upcoming[0] if upcoming else current
 
 
+# Match time as the umpire app shows it, reported with each sync:
+# matchid -> {"match_s": playing time, "set_s": [finished sets' times], "stopped": bool, "rx": when received}
+UMPIRE_CLOCKS = {}
+_log_clock_cache = {}  # matchid -> (when worked out, clock)
+UMPIRE_SCORING_ACTIONS = ("point", "ace", "fault", "game", "penalty")   # the app's clock starts at the first
+
+
+def note_umpire_clock(match_id, clock):
+    """Keep the match clock an umpire app sent with a sync (playing time, set times, stopped)."""
+    if not isinstance(clock, dict):
+        return
+    try:
+        match_ms = float(clock.get("match_ms"))
+    except (TypeError, ValueError):
+        return
+    if not 0 <= match_ms <= 12 * 3600 * 1000:
+        return
+    sets = [float(x) / 1000 for x in (clock.get("set_ms") or []) if isinstance(x, (int, float)) and x >= 0][:5]
+    state = manager.manual_scores.get(str(match_id)) if manager is not None else None
+    if not state or not state.get("started_at"):
+        return
+    UMPIRE_CLOCKS[str(match_id)] = {"match_s": match_ms / 1000, "set_s": sets, "rx": time.time(),
+                                    "stopped": bool(clock.get("paused")) or bool(clock.get("ended")),
+                                    "started_at": state["started_at"]}   # a reset makes it stale
+
+
+def _event_time(row):
+    at = str(row.get("client_at") or "")
+    if at:
+        try:
+            return datetime.fromisoformat(at.replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            pass
+    return float(row.get("received_at") or 0)
+
+
+def umpire_log_clock(mid, state):
+    """
+    The umpire app's match clock worked out from its events, the same way the app does: from the
+    first serve, leaving out suspensions (its manual pauses and start-time corrections stay on the
+    phone, so an app that reports its clock is preferred).
+    """
+    # Worked out again when the score or status changes (a running clock moves on from "rx")
+    key = (len(state.get("log") or []), state.get("status"), state.get("winner"), state.get("started_at"))
+    cached = _log_clock_cache.get(mid)
+    if cached and cached[0] == key:
+        return cached[1]
+    clock = None
+    try:
+        since = int(state.get("started_at") or 0) - 1      # events from before a reset are older
+        rows = [r for r in get_officials().list_events(mid, 0, 5000) if int(r.get("received_at") or 0) >= since]
+    except Exception:
+        rows = []
+    marks = []   # (time, stops the clock)
+    for r in rows:
+        action, data = str(r.get("action") or ""), r.get("data") or {}
+        if action in UMPIRE_SCORING_ACTIONS:
+            marks.append((_event_time(r), False, True))
+        elif action == "status" and data.get("status") in ("suspended", "live"):
+            marks.append((_event_time(r), data.get("status") == "suspended", False))
+    scoring = [t for t, _, s in marks if s]
+    if scoring:
+        start = scoring[0]
+        end = scoring[-1] if state.get("winner") else None
+        until = end or time.time()
+        stops, open_at = [], None
+        for t, stop, _ in sorted(marks):
+            if stop and open_at is None:
+                open_at = t
+            elif not stop and open_at is not None:
+                stops.append((open_at, t))
+                open_at = None
+        if open_at is not None:
+            stops.append((open_at, until))
+
+        def played(a, b):
+            return max(0.0, b - a - sum(max(0.0, min(b, t) - max(a, f)) for f, t in stops))
+
+        bounds = [start]
+        for i in range(1, len(state.get("sets") or []) + 1):
+            last = max((e["ts"] for e in state.get("log") or [] if e.get("set") == i and e.get("ts")), default=0)
+            bounds.append(min(max(last, bounds[-1]), until))
+        clock = {"match_s": played(start, until), "rx": time.time(),
+                 "set_s": [played(bounds[i], bounds[i + 1]) for i in range(len(bounds) - 1)],
+                 "stopped": bool(end) or open_at is not None}
+    _log_clock_cache[mid] = (key, clock)
+    return clock
+
+
+def umpire_timing(mid):
+    """
+    (start, end, set ends) for a match scored in the umpire app or courtside, shaped so that
+    end (or now) minus start is the playing time the app shows; None if it has not started.
+    """
+    state = manager.manual_scores.get(mid) if manager is not None else None
+    if not state or not state.get("started_at"):
+        return None
+    reported = UMPIRE_CLOCKS.get(mid)
+    if reported and reported.get("started_at") != state["started_at"]:
+        reported = None
+    clock = reported or umpire_log_clock(mid, state)
+    now = time.time()
+    if not clock:
+        # Scored courtside with no app events: from the first point (or being set live)
+        start = state["started_at"]
+        ends = {}
+        for e in state.get("log") or []:
+            if e.get("set") and e.get("ts"):
+                ends[e["set"]] = max(ends.get(e["set"], 0), int(e["ts"]))
+        done = len(state.get("sets") or [])
+        return int(start), int(state.get("ended_at") or 0), [ends[i] for i in range(1, done + 1) if i in ends]
+    played = clock["match_s"] + (0 if clock["stopped"] else max(0.0, now - clock["rx"]))
+    start = now - played
+    set_ends, total = [], start
+    for s in clock["set_s"][:len(state.get("sets") or [])]:
+        total += s
+        set_ends.append(int(round(total)))
+    return int(round(start)), (int(now) if clock["stopped"] else 0), set_ends
+
+
 def match_clock(m):
     """
     (start, end) epoch seconds of a match for the score card's match time; end is 0 while it is
-    still being played and start is 0 when unknown. Umpire app / courtside scoring knows when the
-    match started; for feed matches it is the first score change we saw.
+    still being played and start is 0 when unknown. Matches scored in the umpire app follow the
+    app's clock (from the first serve, without suspensions or the umpire's pauses); for feed
+    matches it is the first score change we saw.
     """
     mid = str(m.get("matchid") or "")
     status = classify_match_status(m)
     if not mid or manager is None or (status not in ("LIVE", "COMPLETED") and "SUSPEND" not in status):
         return 0, 0
-    state = manager.manual_scores.get(mid)
-    if state and state.get("started_at"):
-        return int(state["started_at"]), int(state.get("ended_at") or 0)
+    timing = umpire_timing(mid)
+    if timing:
+        return timing[0], timing[1]
     # Warm-up and scheduled rows come before play starts
     not_started = ("WARM", "SCHED", "PLAN", "NOT STARTED", "UPCOMING", "STARTING")
     history = [h for h in manager.get_match_history(mid)
@@ -7759,14 +7885,9 @@ def set_end_times(m, start):
     mid = str(m.get("matchid") or "")
     if not mid or not start or manager is None:
         return []
-    state = manager.manual_scores.get(mid)
-    if state and state.get("started_at"):
-        ends = {}
-        for e in state.get("log") or []:
-            if e.get("set") and e.get("ts"):
-                ends[e["set"]] = max(ends.get(e["set"], 0), int(e["ts"]))
-        done = len(state.get("sets") or [])
-        return [ends[i] for i in range(1, done + 1) if i in ends]
+    timing = umpire_timing(mid)
+    if timing:
+        return timing[2]
     ends = []
     finished = classify_match_status(m) == "COMPLETED"
     last_ts = 0

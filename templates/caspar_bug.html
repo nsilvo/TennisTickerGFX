@@ -669,7 +669,7 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
         if (!clockOn || !match) return;
         const id = String(match.matchid);
         if (match.sample) { clock = { id, start: Date.now() / 1000 - 397, end: 0, offset: 0 }; return; }  // preview: 06:37
-        if (clock.id === id && Date.now() - clockFetchedAt < 30000) return;
+        if (clock.id === id && Date.now() - clockFetchedAt < 10000) return;   // pauses show within 10 s
         clockFetchedAt = Date.now();
         fetch(`/api/v1/match/${encodeURIComponent(id)}/clock`).then(r => r.ok ? r.json() : null).then(j => {
             if (!j) return;

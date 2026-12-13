@@ -104,6 +104,19 @@ export default function Scoring() {
   const clock = useMemo(() => (state && prefs ? V.matchClock(events, notes, state, prefs, second * 1000) : null),
     [events, notes, state, prefs, second]);
 
+  // Graphics show the same match time: report it with each sync, and at once when it stops,
+  // restarts or the start time is corrected
+  useEffect(() => {
+    if (!clock?.started || !state) return;
+    const done = state.winner ? state.sets.length : Math.max(0, clock.setMs.length - 1);
+    umpire.sync.reportClock(matchid, { match_ms: clock.matchMs, set_ms: clock.setMs.slice(0, done),
+                                       paused: clock.pausedNow, ended: clock.endMs != null });
+  }, [clock, state, matchid, umpire.sync]);
+  const clockShape = clock?.started ? `${clock.startMs}:${clock.pausedNow}:${clock.endMs}:${prefs?.countSuspensions}` : '';
+  useEffect(() => {
+    if (clockShape) umpire.sync.pushClock(matchid);
+  }, [clockShape, matchid, umpire.sync]);
+
   if (!match || !prefs) return null;
   if (!state) {
     return (

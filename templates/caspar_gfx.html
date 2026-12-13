@@ -464,6 +464,7 @@ if (CFG.court || CFG.matchid){
     socket.on('connect', () => socket.emit('subscribe', CFG.court ? { court: CFG.court } : { matchid: CFG.matchid }));
     socket.on('match_update', () => { clearTimeout(refreshTimer); refreshTimer = setTimeout(refresh, 300); });
     socket.on('graphic_command', d => { if (d && String(d.court) === CFG.court && !CFG.preview) applyState(d.state || {}); });
+    setInterval(refresh, 15000);   // match time pauses and corrections come without a score change
 }
 
 // ---------- Editor preview ----------

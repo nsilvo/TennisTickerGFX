@@ -27,6 +27,9 @@ export interface SyncStatus {
 
 export const RESET_MESSAGE = 'The referee reset this match on the server, so this phone\'s copy was cleared.';
 
+/** Match clock sent to the server: playing time and finished sets' times (ms), stopped or not. */
+export interface ClockReport { match_ms: number; set_ms: number[]; paused: boolean; ended: boolean }
+
 const HEARTBEAT_MS = 30_000;         // lease lasts 120 s on the server
 const MAX_BACKOFF_MS = 30_000;
 
@@ -45,6 +48,27 @@ export class SyncEngine {
   private adoptTried = new Map<string, string>();
   /** Set by the app: replace this device's score with the server's (true when it worked). */
   adoptServer: ((matchid: string) => Promise<boolean>) | null = null;
+  /** The match clock as the scoring screen shows it, sent with each sync so graphics show the same time. */
+  private clocks = new Map<string, ClockReport & { atMs: number }>();
+
+  /** Latest match clock for a match (called by the scoring screen as it ticks). */
+  reportClock(matchid: string, clock: ClockReport) {
+    this.clocks.set(matchid, { ...clock, atMs: this.p.now() });
+  }
+
+  /** Send the clock with the next sync, now (paused, resumed or start time corrected). */
+  pushClock(matchid: string) {
+    this.lastBeat.delete(matchid);
+    this.kick();
+  }
+
+  /** The clock to send now: playing time moves on since it was reported unless stopped. */
+  private clockFor(matchid: string): ClockReport | undefined {
+    const c = this.clocks.get(matchid);
+    if (!c) return undefined;
+    const run = c.paused || c.ended ? 0 : Math.max(0, this.p.now() - c.atMs);
+    return { match_ms: c.match_ms + run, set_ms: c.set_ms, paused: c.paused, ended: c.ended };
+  }
 
   constructor(private api: Api, private store: Store, private p: Platform) {
     api.onReachable = (ok, message) => {
@@ -148,7 +172,8 @@ export class SyncEngine {
       const body = {
         events: batch.map(e => ({ id: e.id, seq: e.seq, type: e.type, data: e.data, at: new Date(e.at).toISOString() })),
         epoch: m.epoch,
-        status: { ...extra, queue: await this.store.pendingCount(), app_version: this.p.deviceInfo.app_version },
+        status: { ...extra, queue: await this.store.pendingCount(), app_version: this.p.deviceInfo.app_version,
+                  clock: this.clockFor(matchid) },
       };
       await this.store.bumpAttempts(batch.map(e => e.id));
       const res = await this.api.call('POST', `/matches/${encodeURIComponent(matchid)}/events`, body, { signed: true });
