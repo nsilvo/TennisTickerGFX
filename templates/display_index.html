@@ -39,6 +39,14 @@
         <table class="ui-table">
             <thead><tr><th>Court</th><th>Screen link</th><th></th></tr></thead>
             <tbody>
+            <tr>
+                <td><strong>All courts</strong><div class="ui-faint" style="font-size:0.8rem">Waiting area: every court's status and score</div></td>
+                <td class="ui-mono" style="font-size:0.85rem" data-base="{{ all_url }}">{{ all_url }}</td>
+                <td style="text-align:right;white-space:nowrap">
+                    <button class="ui-btn sm" type="button" data-copy="{{ all_url }}">Copy</button>
+                    <a class="ui-btn sm primary" href="{{ all_url }}" data-open target="_blank" rel="noopener">Open</a>
+                </td>
+            </tr>
             {% for l in links %}
             <tr>
                 <td><strong>{{ l.court }}</strong></td>

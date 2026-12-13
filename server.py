@@ -3239,7 +3239,13 @@ def display_index():
         courts = {c for c in select_match_per_court(manager.get_latest_data()).keys() if c}
     base = request.host_url.rstrip('/')
     links = [{"court": c, "url": f"{base}/display/{quote(c, safe='')}"} for c in sorted(courts, key=court_sort_key)]
-    return render_template('display_index.html', links=links)
+    return render_template('display_index.html', links=links, all_url=f"{base}/display/all")
+
+
+@app.route('/display/all')
+def display_all_courts():
+    """Full-screen status and live scores for every court, for a venue waiting area (see the page for options)."""
+    return render_template('display_all.html', tournament=lta_schedule.get('tournament_name') or '')
 
 
 @app.route('/display/<path:court>')

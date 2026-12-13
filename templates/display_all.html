@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>All courts · Scores</title>
+    <!--
+    All-courts screen for a venue waiting area: every court's status and live score at a glance.
+      ?theme=dark            dark screen
+      ?courts=A,B,C          only these courts, in this order
+      ?test=1                include test matches (matchid "test-...")
+      ?page=20               seconds per page when the courts don't fit on one screen
+    Same data and polling as the single-court display (/api/v1/vmix, one request for every court).
+    -->
+    <style>
+        :root {
+            --bg: #eef2ef; --card: #ffffff; --ink: #0f1f17; --muted: #5a6b61; --line: #dde5df;
+            --court: #1f6f43; --ball: #d7e84a; --win: #15803d; --row-bg: #f3f6f2;
+            --live: #c0262d; --pill-next: #e3e9e5; --flag: #b45309;
+            --font: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+            --u: 10px;   /* card size unit, set from the card height so text scales with the grid */
+        }
+        html.dark { --bg: #070a08; --card: #121a15; --ink: #eef3ef; --muted: #9fb0a6; --line: #26322b; --court: #1a5c38;
+                    --win: #4ade80; --row-bg: #19221d; --pill-next: #1f2a24; --flag: #fbbf24; --live: #ef4444; }
+        * { box-sizing: border-box; }
+        html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font-family: var(--font);
+                     overflow: hidden; cursor: none; -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums; }
+        .screen { height: 100vh; display: flex; flex-direction: column; }
+
+        header { background: var(--court); color: #fff; padding: 1.6vh 2.4vw; display: flex; align-items: center; gap: 2vw;
+                 border-bottom: 0.7vh solid var(--ball); }
+        header img { height: 6vh; width: auto; display: none; }
+        header .title { font-size: 4.4vh; font-weight: 800; letter-spacing: -0.01em; white-space: nowrap; }
+        header .tour { font-size: 2.6vh; opacity: 0.85; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        header .clock { font-size: 4vh; font-weight: 700; }
+
+        main { flex: 1; min-height: 0; padding: 1.8vh 1.6vw; display: grid; gap: 1.6vh 1.2vw; }
+        .idle { place-self: center; color: var(--muted); font-size: 4vh; }
+
+        .card { background: var(--card); border-radius: calc(var(--u) * 0.9); overflow: hidden; display: flex; flex-direction: column;
+                box-shadow: 0 0.4vh 1.6vh rgba(0, 0, 0, 0.08); min-height: 0; border-top: calc(var(--u) * 0.45) solid var(--line); }
+        .card.live { border-top-color: var(--live); }
+        .card.done { border-top-color: var(--court); }
+        .card .head, .card .event, .card .foot { flex: none; }
+        .card .head { display: flex; align-items: center; gap: calc(var(--u) * 1.2); padding: calc(var(--u) * 0.9) calc(var(--u) * 1.6) calc(var(--u) * 0.4); }
+        .card .court { font-size: calc(var(--u) * 2.2); font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+        .pill { flex: none; margin-left: auto; padding: calc(var(--u) * 0.35) calc(var(--u) * 1.1); border-radius: 99px; font-size: calc(var(--u) * 1.25);
+                font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; }
+        .pill.live { background: var(--live); color: #fff; }
+        .pill.live::before { content: ""; display: inline-block; width: calc(var(--u) * 0.8); height: calc(var(--u) * 0.8); border-radius: 50%;
+                             background: #fff; margin-right: calc(var(--u) * 0.6); vertical-align: calc(var(--u) * 0.1); animation: pulse 1.4s infinite; }
+        .pill.done { background: var(--court); color: #fff; }
+        .pill.next, .pill.other { background: var(--pill-next); color: var(--muted); }
+        .pill.other { color: var(--flag); }
+        @keyframes pulse { 50% { opacity: 0.25; } }
+        .card .event { padding: 0 calc(var(--u) * 1.6); font-size: calc(var(--u) * 1.3); font-weight: 600; color: var(--muted); text-transform: uppercase;
+                       letter-spacing: 0.06em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+        .card table { width: 100%; border-collapse: collapse; margin: auto 0; }
+        .card td { padding: calc(var(--u) * 0.55) calc(var(--u) * 0.7); vertical-align: middle; }
+        .card tr + tr td { border-top: 0.2vh solid var(--line); }
+        .card td:first-child { padding-left: calc(var(--u) * 1.6); }
+        .card td:last-child { padding-right: calc(var(--u) * 1.6); }
+        .name { width: 100%; max-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+                font-size: calc(var(--u) * 2.5); font-weight: 700; line-height: 1.15; }
+        .name small { font-size: 0.55em; color: var(--muted); font-weight: 600; margin-left: calc(var(--u) * 0.6); }
+        .serve { display: inline-block; width: calc(var(--u) * 1.1); height: calc(var(--u) * 1.1); border-radius: 50%; background: var(--ball);
+                 border: calc(var(--u) * 0.15) solid #8a9a12; margin-left: calc(var(--u) * 0.7); vertical-align: calc(var(--u) * 0.15); }
+        .set { font-size: calc(var(--u) * 2.6); font-weight: 700; text-align: center; min-width: calc(var(--u) * 2.6); }
+        .set.done { color: var(--muted); font-weight: 600; }
+        .set sup { font-size: 0.45em; color: var(--muted); }
+        .pts { text-align: center; }
+        .pts b { display: inline-block; min-width: calc(var(--u) * 4.4); padding: calc(var(--u) * 0.2) calc(var(--u) * 0.5); border-radius: calc(var(--u) * 0.6);
+                 background: var(--court); color: #fff; font-size: calc(var(--u) * 2.6); font-weight: 800; }
+        tr.won .name { color: var(--win); }
+        tr.won .name::after { content: "✓"; margin-left: calc(var(--u) * 0.7); }
+        tr.lost { color: var(--muted); }
+        tr.lost .name { font-weight: 600; }
+        .card .foot { min-height: calc(var(--u) * 2.4); padding: 0 calc(var(--u) * 1.6) calc(var(--u) * 0.8); display: flex; align-items: center; gap: calc(var(--u) * 1);
+                      font-size: calc(var(--u) * 1.35); font-weight: 700; color: var(--muted); white-space: nowrap; overflow: hidden; }
+        .card .foot .flag { color: var(--flag); text-transform: uppercase; letter-spacing: 0.05em; }
+        .card.next table .name { font-size: calc(var(--u) * 2.2); }
+
+        footer { padding: 0.9vh 2.4vw; color: var(--muted); font-size: 2vh; display: flex; justify-content: space-between; align-items: center; }
+        footer .dots { display: flex; gap: 0.8vw; }
+        footer .dots i { width: 1.2vh; height: 1.2vh; border-radius: 50%; background: var(--line); }
+        footer .dots i.on { background: var(--court); }
+        .offline footer .conn { color: var(--live); font-weight: 700; }
+    </style>
+</head>
+<body>
+<div class="screen">
+    <header>
+        <img id="logo" alt="">
+        <div class="title">Courts</div>
+        <div class="tour" id="tour">{{ tournament }}</div>
+        <div class="clock" id="clock"></div>
+    </header>
+    <main id="main"><div class="idle">Waiting for the order of play…</div></main>
+    <footer><span class="dots" id="dots"></span><span class="conn" id="conn"></span></footer>
+</div>
+<script>
+const PARAMS = new URLSearchParams(location.search);
+if (PARAMS.get('theme') === 'dark') document.documentElement.classList.add('dark');
+const ONLY = (PARAMS.get('courts') || '').split(',').map(s => s.trim()).filter(Boolean);
+const SHOW_TEST = PARAMS.get('test') === '1';
+const PAGE_MS = Math.max(5, Number(PARAMS.get('page')) || 15) * 1000;
+const MAX_PER_PAGE = 12;
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const played = v => v !== undefined && v !== null && String(v).trim() !== '' && String(v).trim() !== '-';
+
+let rows = [], page = 0, lastOk = 0, layoutKey = '';
+
+// Columns for n cards: big cards for a few courts, up to 4 x 3 per page
+function grid(n){
+    const cols = n <= 1 ? 1 : n <= 4 ? 2 : n <= 9 ? 3 : 4;
+    return { cols, rows: Math.max(1, Math.ceil(Math.min(n, MAX_PER_PAGE) / cols)) };
+}
+
+function card(m){
+    const status = m.status;
+    const live = status === 'LIVE', done = status === 'COMPLETED', next = status === 'UPCOMING';
+    let sets = [1, 2, 3, 4, 5].filter(i => played(m['p1_set' + i]) || played(m['p2_set' + i]));
+    if (live && !sets.length) sets = [1];   // first game under way: show 0-0 games next to the points
+    const winner = done ? (m.winner_full_name && m.winner_full_name === m.p2_full_name ? 2 : m.winner_full_name ? 1 : 0) : 0;
+    const serving = live ? (String(m.player2serve) === '1' ? 2 : 1) : 0;
+    const row = s => {
+        const cls = winner ? (winner === s ? 'won' : 'lost') : '';
+        const cells = next ? '' : sets.map((i, n) => {
+            const v = m[`p${s}_set${i}`], tb = m[`set${i}_tb`], other = m[`p${3 - s}_set${i}`];
+            const doneSet = live && n < sets.length - 1;
+            return `<td class="set${doneSet ? ' done' : ''}">${esc(played(v) ? v : '0')}${tb && +v < +other ? `<sup>${esc(tb)}</sup>` : ''}</td>`;
+        }).join('');
+        const pts = live ? `<td class="pts"><b>${esc(String(m[`p${s}_points`] ?? '').trim() || '0')}</b></td>` : '';
+        const name = m[`p${s}_full_name`] || m[`p${s}_name`] || 'TBC';
+        const short = m[`p${s}_name`] || name;   // surnames ("Brown / White") if the full names don't fit
+        return `<tr class="${cls}"><td class="name" data-short="${esc(short)}"><span>${esc(name)}</span>${m[`p${s}_country`] ? `<small>${esc(m[`p${s}_country`])}</small>` : ''}`
+             + `${serving === s ? '<span class="serve"></span>' : ''}</td>${cells}${pts}</tr>`;
+    };
+    let pill, foot = '';
+    if (live){
+        pill = '<span class="pill live">Live</span>';
+        foot = m.point_flag ? `<span class="flag">${esc(m.point_flag)}</span>` : (m.tiebreak_label ? `<span>${esc(m.tiebreak_label)}</span>` : '');
+    } else if (done){
+        pill = '<span class="pill done">Final</span>';
+        foot = m.result_note ? `<span>${esc(m.result_note)}</span>` : '';
+    } else if (next){
+        pill = `<span class="pill next">${m.schedtime ? `Next · ${esc(m.schedtime)}` : 'Next match'}</span>`;
+    } else {
+        pill = `<span class="pill other">${esc(String(status || '').replace(/[()]/g, '') || 'Paused')}</span>`;
+    }
+    const cls = live ? 'live' : done ? 'done' : next ? 'next' : 'other';
+    return `<section class="card ${cls}"><div class="head"><span class="court">${esc(m.court)}</span>${pill}</div>
+        <div class="event">${esc(m.matchname || '')}</div><table>${row(1)}${row(2)}</table><div class="foot">${foot}</div></section>`;
+}
+
+function visibleRows(){
+    let list = rows.filter(r => SHOW_TEST || !String(r.matchid || '').toLowerCase().startsWith('test-'));
+    if (ONLY.length) list = ONLY.map(c => list.find(r => String(r.court).toLowerCase() === c.toLowerCase())).filter(Boolean);
+    return list;
+}
+
+function render(){
+    const list = visibleRows();
+    const main = document.getElementById('main');
+    if (!list.length){
+        main.style.gridTemplateColumns = ''; main.style.gridTemplateRows = '';
+        main.innerHTML = '<div class="idle">No matches on court right now.</div>';
+        document.getElementById('dots').innerHTML = '';
+        return;
+    }
+    const pages = Math.ceil(list.length / MAX_PER_PAGE);
+    page = page % pages;
+    const shown = list.slice(page * MAX_PER_PAGE, (page + 1) * MAX_PER_PAGE);
+    const g = grid(list.length);
+    main.style.gridTemplateColumns = `repeat(${g.cols}, minmax(0, 1fr))`;
+    main.style.gridTemplateRows = `repeat(${g.rows}, minmax(0, 1fr))`;
+    main.innerHTML = shown.map(card).join('');
+    document.getElementById('dots').innerHTML = pages > 1 ? Array.from({ length: pages }, (_, i) => `<i class="${i === page ? 'on' : ''}"></i>`).join('') : '';
+    sizeCards();
+}
+
+// Text scales with the card (everything in a card is about 18 units tall), capped by its width;
+// then a name that doesn't fit is made a little smaller, then cut to surnames, then ellipsed
+function sizeCards(){
+    const c = document.querySelector('.card');
+    if (!c) return;
+    const u = Math.max(6, Math.min(c.clientHeight / 18, c.clientWidth / 28));
+    document.documentElement.style.setProperty('--u', `${u.toFixed(1)}px`);
+    document.querySelectorAll('.card td.name').forEach(td => {
+        const over = () => td.scrollWidth > td.clientWidth + 1;
+        td.style.fontSize = '';
+        if (!over()) return;
+        td.style.fontSize = 'calc(var(--u) * 2.1)';
+        if (!over()) return;
+        td.querySelector('span').textContent = td.dataset.short;
+        td.style.fontSize = '';
+        if (over()) td.style.fontSize = 'calc(var(--u) * 2.1)';
+    });
+}
+window.addEventListener('resize', sizeCards);
+
+async function tick(){
+    try {
+        const resp = await fetch('/api/v1/vmix', { cache: 'no-store' });
+        rows = await resp.json();
+        const first = rows.find(r => r.tournament);
+        if (first) document.getElementById('tour').textContent = first.tournament;
+        const logo = (rows.find(r => r.tournament_logo) || {}).tournament_logo;
+        const img = document.getElementById('logo');
+        if (logo && img.getAttribute('src') !== logo){ img.src = logo; img.style.display = 'block'; }
+        render();
+        lastOk = Date.now();
+    } catch(e){}
+    const stale = Date.now() - lastOk > 15000;
+    document.body.classList.toggle('offline', stale);
+    document.getElementById('conn').textContent = stale ? 'Reconnecting…' : '';
+}
+function clock(){ document.getElementById('clock').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }
+tick(); clock();
+setInterval(tick, 2000);
+setInterval(clock, 10000);
+setInterval(() => { if (visibleRows().length > MAX_PER_PAGE){ page++; render(); } }, PAGE_MS);
+// Keep the screen awake where the browser allows it
+if (navigator.wakeLock) { const lock = () => navigator.wakeLock.request('screen').catch(() => {}); lock();
+    document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && lock()); }
+</script>
+</body>
+</html>
