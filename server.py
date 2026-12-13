@@ -2720,6 +2720,18 @@ def config_page():
             lta_court_map["manual"] = manual
             save_lta_schedule()
             message = f"Saved {len(manual)} court mapping override(s)."
+        elif form_name == 'court_names':
+            names = {}
+            for tt_court, name in zip(request.form.getlist('court'), request.form.getlist('court_name')):
+                tt_court, name = tt_court.strip(), re.sub(r"\s+", " ", name).strip()[:40]
+                if tt_court and name:
+                    names[tt_court] = name
+            court_names.clear()
+            court_names.update(names)
+            if manager:
+                manager.save_setting("court_names", json.dumps(court_names))
+            message = (f"Saved {len(names)} court name(s); screens show them within a few seconds."
+                       if names else "Court names cleared: screens use the automatic names.")
         elif form_name == 'match_tournid_filter':
             # The feed tournament ID itself is only changeable on /admin
             picked = request.form.getlist('match_tournid')
@@ -2767,6 +2779,12 @@ def config_page():
         ],
         tt_courts=sorted({str(m.get("court")) for m in (manager.get_latest_data(all_tournaments=True) if manager else [])
                           if m.get("court")}, key=court_sort_key),
+        # Every court screens can show (feed and staged), with the name they show now
+        screen_courts=[
+            {"court": c, "custom": court_names.get(c, ""), "auto": auto_court_name(c)}
+            for c in sorted({str(m.get("court")).strip() for m in (manager.get_latest_data() if manager else []) if m.get("court")}
+                            | set(court_names), key=court_sort_key)
+        ],
         scrape_interval=interval,
         stream_config=stream_config,
         available_courts=available_courts,
@@ -5659,12 +5677,34 @@ lta_schedule = {"tournament_id": "", "url": "", "fetched_at": 0, "error": "", "m
 # LTA court name -> TennisTicker court name: "learned" from linked matches, "manual" from /config
 lta_court_map = {"learned": {}, "manual": {}}
 lta_schedule_lock = Lock()
+# TennisTicker court -> the name screens show ("LTA-IC-5" -> "Court 5"), set on /config;
+# courts without one get court_display_name()'s automatic name
+court_names = {}
+
+
+def court_display_name(court):
+    """Friendly court name for screens: the name set on /config, else auto_court_name()."""
+    court = str(court or "").strip()
+    return court_names.get(court) or auto_court_name(court)
+
+
+def auto_court_name(court):
+    """The LTA court mapped to this court without the venue ("Loughborough University - Court 5"
+    -> "Court 5"), else the feed name."""
+    court = str(court or "").strip()
+    if not court:
+        return ""
+    for source in ("manual", "learned"):
+        for lta_court, tt_court in lta_court_map[source].items():
+            if str(tt_court).strip() == court and str(lta_court).strip():
+                return str(lta_court).strip().split(" - ")[-1].strip() or court
+    return court
 
 
 def load_lta_schedule(mgr):
     """Restore the saved schedule and court map (called with the other persisted settings)."""
     for key, target in (("lta_schedule", lta_schedule), ("lta_court_map", lta_court_map), ("lta_staged", lta_staged),
-                        ("lta_stage_prefs", lta_stage_prefs)):
+                        ("lta_stage_prefs", lta_stage_prefs), ("court_names", court_names)):
         raw = mgr.get_setting(key)
         if raw:
             try:
@@ -7332,6 +7372,8 @@ def vmix_flat_row(match, sets_to_include=VMIX_SETS_PER_ROW, bios=None):
     row = {
         "matchid": str(match.get("matchid") or ""),
         "court": str(match.get("court") or ""),
+        # Friendly name for screens ("Court 5"), set on /config or taken from the LTA court
+        "court_name": court_display_name(match.get("court")),
         "status": status,
         "matchname": str(match.get("matchname") or ""),
         "tournament": str(match.get("tname") or ""),

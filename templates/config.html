@@ -467,6 +467,26 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
         </form>
         {% endif %}
 
+        {% if screen_courts %}
+        <h2 class="subheading">Court Names on Screens</h2>
+        <form method="post" action="/config">
+            <input type="hidden" name="form_name" value="court_names">
+            <p class="hint">What the all-courts and court screens call each court (also the <code>court_name</code> field in the
+                vMix feed). Leave a box blank to use the automatic name: the LTA court without the venue, else the feed name.</p>
+            <table class="court-map">
+                <tr><th>Feed court</th><th>Automatic name</th><th>Name on screens</th></tr>
+                {% for c in screen_courts %}
+                <tr>
+                    <td>{{ c.court }}<input type="hidden" name="court" value="{{ c.court }}"></td>
+                    <td>{{ c.auto }}</td>
+                    <td><input type="text" name="court_name" maxlength="40" value="{{ c.custom }}" placeholder="{{ c.auto }}"></td>
+                </tr>
+                {% endfor %}
+            </table>
+            <button class="btn" type="submit">Save Court Names</button>
+        </form>
+        {% endif %}
+
         <h2 class="subheading">Live Stream Layout</h2>
         <form method="post" action="/config" id="stream_settings_form">
             <input type="hidden" name="form_name" value="stream_settings">

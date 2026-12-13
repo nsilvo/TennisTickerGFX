@@ -321,8 +321,9 @@ function renderScoreboard(m){
     const game1 = m.game1 || "";
     const game2 = m.game2 || "";
 
-    const p1ServeOn = (m.player2serve == 0);
-    const p2ServeOn = (m.player2serve == 1);
+    // player2serve "1" = player 1 serving, "2" = player 2 (TennisTicker), "0" = not started
+    const p1ServeOn = String(m.player2serve) === '1';
+    const p2ServeOn = String(m.player2serve) === '2';
 
     left.innerHTML = `
         <div class="sb-player-row">

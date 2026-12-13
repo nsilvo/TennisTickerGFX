@@ -128,12 +128,14 @@ function render(m){
         return;
     }
     if (m.tournament) document.getElementById('tour').textContent = m.tournament;
+    if (m.court_name) document.getElementById('court').textContent = m.court_name;   // friendly name set on /config
     const status = m.status;
     const sets = [1, 2, 3, 4, 5].filter(i => played(m['p1_set' + i]) || played(m['p2_set' + i]));
     const live = status === 'LIVE';
     const winner = status === 'COMPLETED' ? (m.winner_full_name && m.winner_full_name === m.p2_full_name ? 2
                     : m.winner_full_name ? 1 : 0) : 0;
-    const serving = live ? (String(m.player2serve) === '1' ? 2 : 1) : 0;
+    // The feed's own serve fields (the same ones vMix uses): p1_serve / p2_serve are "1" for the server
+    const serving = live ? (m.p1_serve === '1' ? 1 : m.p2_serve === '1' ? 2 : 0) : 0;
     const row = s => {
         const cls = winner ? (winner === s ? 'won' : 'lost') : '';
         const cells = sets.map((i, n) => {

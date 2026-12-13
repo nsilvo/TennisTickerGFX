@@ -1140,10 +1140,10 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
         const p1Sets = buildSetCellsHTML(match, 'p1');
         const p2Sets = buildSetCellsHTML(match, 'p2');
 
-        // Determine who's serving: player2serve=0 -> player1, 1 -> player2
-        const player2ServeVal = Number(match.player2serve ?? -1);
-        const p1Serving = player2ServeVal === 0;
-        const p2Serving = player2ServeVal === 1;
+        // Who's serving: player2serve "1" = player 1, "2" = player 2 (TennisTicker), "0" = not started
+        const player2ServeVal = String(match.player2serve ?? '');
+        const p1Serving = player2ServeVal === '1';
+        const p2Serving = player2ServeVal === '2';
 
         // Map lastservetype to a short label
         function getServeTypeLabel(v) {

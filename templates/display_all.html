@@ -7,7 +7,7 @@
     <!--
     All-courts screen for a venue waiting area: every court's status and live score at a glance.
       ?theme=dark            dark screen
-      ?courts=A,B,C          only these courts, in this order
+      ?courts=A,B,C          only these courts, in this order (feed or screen names)
       ?test=1                include test matches (matchid "test-...")
       ?page=20               seconds per page when the courts don't fit on one screen
     Same data and polling as the single-court display (/api/v1/vmix, one request for every court).
@@ -124,7 +124,8 @@ function card(m){
     let sets = [1, 2, 3, 4, 5].filter(i => played(m['p1_set' + i]) || played(m['p2_set' + i]));
     if (live && !sets.length) sets = [1];   // first game under way: show 0-0 games next to the points
     const winner = done ? (m.winner_full_name && m.winner_full_name === m.p2_full_name ? 2 : m.winner_full_name ? 1 : 0) : 0;
-    const serving = live ? (String(m.player2serve) === '1' ? 2 : 1) : 0;
+    // The feed's own serve fields (the same ones vMix uses): p1_serve / p2_serve are "1" for the server
+    const serving = live ? (m.p1_serve === '1' ? 1 : m.p2_serve === '1' ? 2 : 0) : 0;
     const row = s => {
         const cls = winner ? (winner === s ? 'won' : 'lost') : '';
         const cells = next ? '' : sets.map((i, n) => {
@@ -151,13 +152,13 @@ function card(m){
         pill = `<span class="pill other">${esc(String(status || '').replace(/[()]/g, '') || 'Paused')}</span>`;
     }
     const cls = live ? 'live' : done ? 'done' : next ? 'next' : 'other';
-    return `<section class="card ${cls}"><div class="head"><span class="court">${esc(m.court)}</span>${pill}</div>
+    return `<section class="card ${cls}"><div class="head"><span class="court">${esc(m.court_name || m.court)}</span>${pill}</div>
         <div class="event">${esc(m.matchname || '')}</div><table>${row(1)}${row(2)}</table><div class="foot">${foot}</div></section>`;
 }
 
 function visibleRows(){
     let list = rows.filter(r => SHOW_TEST || !String(r.matchid || '').toLowerCase().startsWith('test-'));
-    if (ONLY.length) list = ONLY.map(c => list.find(r => String(r.court).toLowerCase() === c.toLowerCase())).filter(Boolean);
+    if (ONLY.length) list = ONLY.map(c => list.find(r => [r.court, r.court_name].some(n => String(n || '').toLowerCase() === c.toLowerCase()))).filter(Boolean);
     return list;
 }
 
