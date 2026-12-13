@@ -333,7 +333,7 @@ function renderScorecard(){
     const times = sets.map((_, i) => {
         if (mode === 'off' || !start || !ends[i]) return '';
         const from = mode === 'duration' ? (i ? ends[i - 1] : start) : start;
-        return `${Math.max(0, Math.round((ends[i] - from) / 60))}'`;
+        return `${Math.max(0, Math.floor((ends[i] - from) / 60))}'`;   // whole minutes, like the match time
     });
     document.getElementById('sc-times').innerHTML = times.some(Boolean)
         ? times.map(t => `<span>${esc(t)}</span>`).join('') : '';
@@ -431,7 +431,11 @@ function hide(kind, { instant = false } = {}){
     el.classList.remove('on');
     leaveTimers[kind] = setTimeout(() => el.classList.remove('leaving'), 1100 * Number(style.speed) / 100);
 }
+// The latest show/hide state for this court: a "show winner" can arrive before this page has
+// the result, so it is tried again whenever new data comes in
+let wantedState = null;
 function applyState(state){
+    wantedState = state;
     KINDS.forEach(k => {
         if (CFG.graphic && k !== CFG.graphic) return;
         if (state[k] && !shown[k]) show(k);
@@ -457,13 +461,19 @@ function refresh(){
         data = j;
         if (j.now) clockOffset = j.now - Date.now() / 1000;
         renderAll();
+        if (wantedState && !CFG.preview && !CFG.autoplay) applyState(wantedState);
     }).catch(() => {});
 }
 if (CFG.court || CFG.matchid){
     const socket = io(window.location.origin);
     socket.on('connect', () => socket.emit('subscribe', CFG.court ? { court: CFG.court } : { matchid: CFG.matchid }));
     socket.on('match_update', () => { clearTimeout(refreshTimer); refreshTimer = setTimeout(refresh, 300); });
-    socket.on('graphic_command', d => { if (d && String(d.court) === CFG.court && !CFG.preview) applyState(d.state || {}); });
+    socket.on('graphic_command', d => {
+        if (!d || String(d.court) !== CFG.court || CFG.preview) return;
+        applyState(d.state || {});
+        // Asked for something this page couldn't show yet (no result): fetch now and try again
+        if (KINDS.some(k => (d.state || {})[k] && !shown[k] && (!CFG.graphic || k === CFG.graphic))) refresh();
+    });
     setInterval(refresh, 15000);   // match time pauses and corrections come without a score change
 }
 

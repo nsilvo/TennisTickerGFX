@@ -99,7 +99,8 @@ body.debug-mode #debug-note { display: block; }
     "court": court,
     "preview": preview,
     "state": graphics_state,
-    "match": match_data or None
+    "match": match_data or None,
+    "end": end_timing
 } | tojson }}</script>
 <script>
 const CFG = JSON.parse(document.getElementById('court-config').textContent);
@@ -193,8 +194,33 @@ function sendCommand(graphic, action){
     fetch(`/api/v1/graphics/${encodeURIComponent(COURT)}/${graphic}/${action}`, { method: 'POST' }).catch(() => {});
 }
 
-// Auto behaviour: when the current match gains a winner → hide bug, show winner.
-// When a new (live) match replaces it → bug back, winner away.
+// End of match (set in the Graphics Editor): the bug holds the final score, goes off, the
+// winner graphic comes on, and later the score card replaces it (0 = no score card)
+let END = CFG.end || {};
+const secs = (v, dflt) => Math.max(0, Number(v ?? dflt) || 0) * 1000;
+const BUG_OUT_MS = 700;      // the bug's slide off, before the winner comes on
+let endTimers = [], endRun = 0;
+function cancelEndSequence(){ endTimers.forEach(clearTimeout); endTimers = []; endRun++; }
+function runEndSequence(onAir){
+    cancelEndSequence();
+    const run = endRun;
+    // Latest timings from the Graphics Editor (no reload needed); the page's own if that fails
+    const latest = fetch(`/api/v1/court/${encodeURIComponent(COURT)}/gfx`).then(r => r.ok ? r.json() : null)
+        .then(j => { if (j && j.end) END = j.end; }).catch(() => {});
+    Promise.race([latest, new Promise(r => setTimeout(r, 1500))]).then(() => {
+        if (run !== endRun) return;                       // cancelled meanwhile (point undone, new match)
+        const hold = onAir ? secs(END.end_bug_hold, 5) : 0;
+        const winnerAt = hold + (hold ? BUG_OUT_MS : 0);
+        const scorecardAfter = secs(END.end_scorecard_after, 10);
+        const at = (ms, fn) => endTimers.push(setTimeout(fn, ms));
+        at(hold, () => sendCommand('bug', 'hide'));
+        at(winnerAt, () => sendCommand('winner', 'show'));
+        if (scorecardAfter) at(winnerAt + scorecardAfter, () => sendCommand('scorecard', 'show'));
+    });
+}
+
+// Auto behaviour: when the current match gains a winner → the end sequence above.
+// When a new (live) match replaces it → bug back, winner and score card away.
 function handleMatch(m){
     const prevId = match ? String(match.matchid) : null;
     match = m;
@@ -204,14 +230,16 @@ function handleMatch(m){
     if (lastWinner === null){ lastWinner = hasWinner; applyState(); return; }
 
     if (hasWinner && !lastWinner){
-        sendCommand('bug', 'hide');
-        sendCommand('winner', 'show');
+        runEndSequence(true);
     } else if (!hasWinner && lastWinner){
-        // New match underway on this court
+        // New match underway on this court (or the winning point was undone)
+        cancelEndSequence();
         sendCommand('winner', 'hide');
+        sendCommand('scorecard', 'hide');
         sendCommand('lower_third', 'hide');
         sendCommand('bug', 'show');
     } else if (prevId && String(m.matchid) !== prevId && !hasWinner){
+        cancelEndSequence();
         sendCommand('winner', 'hide');
         sendCommand('bug', 'show');
     }
@@ -249,8 +277,9 @@ renderData();
 setTimeout(applyState, 800);
 
 // If the current match already has a winner on load, reflect the auto rule
-if (match && (match.winner_name || '').trim() && gfxState.bug && !gfxState.winner){
-    setTimeout(() => { sendCommand('bug', 'hide'); sendCommand('winner', 'show'); }, 1000);
+// (no hold: the final point was not on air here)
+if (match && (match.winner_name || '').trim() && gfxState.bug && !gfxState.winner && !gfxState.scorecard){
+    setTimeout(() => runEndSequence(false), 1000);
 }
 </script>
 </body>

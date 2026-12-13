@@ -321,6 +321,7 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
 
 <body class="{% if debug_mode %}debug-mode{% endif %}" data-debug-mode="{{ '1' if debug_mode else '0' }}" data-bug-court="{{ bug_court or '' }}"
       data-show-clock="{{ '1' if clock_on else '0' }}"
+      data-end-hold="{{ end_bug_hold if end_bug_hold is defined else 5 }}"
       data-show-situation="{{ '0' if bug_style and not bug_style.show_situation else '1' }}" data-clock-label="{{ bug_style.match_time_label if bug_style else '' }}">
 <div id="canvas">
     <div id="safe-container">
@@ -372,6 +373,9 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
     let matchData = initialMatchData;
     let currentMatchId = matchData ? matchData.matchid : null;
     let forceHidden = false;
+    // End of match: a match seen live here holds its final score for a few seconds, then goes off
+    const END_HOLD_MS = Math.max(0, Number(document.body.dataset.endHold) || 0) * 1000;
+    let liveMatchId = null, finishId = null, finishUntil = 0, finishTimer = null;
 
     const bugEl = document.getElementById('bug');
     const bugShellEl = document.getElementById('bug-shell');
@@ -570,10 +574,35 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
 
         const winnerName = (match.winner_name || '').trim();
 
-        // If match is finished and not in debug mode, hide the bug
+        // Finished: hide the bug - unless the winning point was just played on air, when the
+        // final score stays up for END_HOLD_MS first
+        const id = String(match.matchid);
         if (winnerName && !debugMode) {
-            hideBug();
-            return;
+            if (liveMatchId === id && END_HOLD_MS && finishId !== id) {
+                finishId = id;
+                finishUntil = Date.now() + END_HOLD_MS;
+                clearTimeout(finishTimer);
+                finishTimer = setTimeout(hideBug, END_HOLD_MS);
+                // The hold may have been changed in the Graphics Editor since this page loaded
+                const court = bugCourt || match.court;
+                if (court) {
+                    const began = Date.now();
+                    fetch(`/api/v1/court/${encodeURIComponent(court)}/gfx`).then(r => r.ok ? r.json() : null).then(j => {
+                        const hold = j && j.end ? Math.max(0, Number(j.end.end_bug_hold) || 0) * 1000 : null;
+                        if (hold === null || finishId !== id || hold === END_HOLD_MS) return;
+                        finishUntil = began + hold;
+                        clearTimeout(finishTimer);
+                        finishTimer = setTimeout(hideBug, Math.max(0, finishUntil - Date.now()));
+                    }).catch(() => {});
+                }
+            }
+            if (finishId !== id || Date.now() >= finishUntil) {
+                hideBug();
+                return;
+            }
+        } else if (!winnerName) {
+            liveMatchId = id;
+            if (finishId === id) { finishId = null; clearTimeout(finishTimer); }   // winning point undone
         }
 
         // Cancel any pending "clear content" from a previous hide so new data isn't wiped out
@@ -584,7 +613,8 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
         const p1Serving = (p2serve === '1' || p2serve === '0');
         const p2Serving = (p2serve === '2');
 
-        const view = scoreView(match);
+        // A finished match shows its final sets only: the points go off, no tie-break strip
+        const view = winnerName ? { ...scoreView(match), showPoints: false, tiebreak: '' } : scoreView(match);
         // Point column: animates on when a game gets its first point, and off (still showing the
         // game's last score) when the game is won and the points go back to 0-0
         let pts, ptsState;

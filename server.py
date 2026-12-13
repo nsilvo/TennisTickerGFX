@@ -2407,12 +2407,17 @@ DEFAULT_GFX_STYLE = {
     "sc_court": True,             # court name under the image
     "sc_set_times": "elapsed",    # minutes above each finished set: "elapsed" (match time when it ended),
                                   # "duration" (how long that set took) or "off"
+    # End of match (automatic, court overlay page): the bug holds the final score, goes off,
+    # the winner graphic comes on, then the score card (0 = no score card)
+    "end_bug_hold": 5,            # seconds the bug stays on after the winning point
+    "end_scorecard_after": 10,    # seconds after the winner graphic before the score card replaces it
 }
 GFX_SET_TIME_MODES = ("elapsed", "duration", "off")
 GFX_INT_LIMITS = {
     "panel_opacity": (0, 100), "width": (600, 1880), "height": (60, 300), "bottom": (0, 900),
     "split": (25, 75), "step": (0, 80), "bar": (0, 40), "logo_height": (20, 200),
     "name_size": (16, 90), "speed": (25, 400), "sc_line": (0, 6),
+    "end_bug_hold": (0, 60), "end_scorecard_after": (0, 300),
 }
 GFX_COLOUR_KEYS = ("panel_color", "accent_color", "text_color", "sub_text_color",
                    "sc_row_color", "sc_set_color", "sc_current_color", "sc_line_color")
@@ -7626,6 +7631,8 @@ def caspar_bug():
         bug_logo_url=bug_logo_url,
         bug_style=get_bug_style(overrides),
         bug_court=str(court or (match_data or {}).get("court") or '').strip(),
+        # After the winning point the bug holds the final score this long before going off
+        end_bug_hold=get_gfx_style()["end_bug_hold"],
         # Match time on/off for this court (Graphics Control / API); the editor's setting until switched
         clock_on=(get_graphics_state(str(court).strip())["clock"] if court and not overrides
                   else bool(get_bug_style(overrides).get("show_match_time"))),
@@ -7931,8 +7938,11 @@ def gfx_matches(court=None, matchid=None):
 
 @app.route('/api/v1/court/<path:court>/gfx', methods=['GET'])
 def court_gfx_data(court):
-    """Data for the match graphics on a court: current match (score card, winner) and bumper match."""
-    return jsonify(gfx_matches(court=court, matchid=request.args.get("matchid")))
+    """Data for the match graphics on a court: current match (score card, winner) and bumper match,
+    plus the end-of-match timings (so an overlay picks up a change without being reloaded)."""
+    style = get_gfx_style()
+    return jsonify({**gfx_matches(court=court, matchid=request.args.get("matchid")),
+                    "end": {k: style[k] for k in ("end_bug_hold", "end_scorecard_after")}})
 
 
 @app.route('/caspar/gfx/', methods=['GET'])
@@ -8139,7 +8149,8 @@ def caspar_court_page():
         # ?preview=1: a copy on the control page; it follows the state but never sends commands itself
         preview=request.args.get("preview") == "1",
         bug_style=get_bug_style(),
-        graphics_state=get_graphics_state(court)
+        graphics_state=get_graphics_state(court),
+        end_timing={k: get_gfx_style()[k] for k in ("end_bug_hold", "end_scorecard_after")},
     )
 
 

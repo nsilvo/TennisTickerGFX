@@ -141,6 +141,10 @@ input[type=range] { width: 100%; }
                 <div class="check-row"><input type="checkbox" name="sc_seeds" id="sc_seeds" {% if style.sc_seeds %}checked{% endif %}><label for="sc_seeds">Seeds (from the LTA order of play)</label></div>
                 <div class="check-row"><input type="checkbox" name="sc_server" id="sc_server" {% if style.sc_server %}checked{% endif %}><label for="sc_server">Marker beside the player serving</label></div>
                 <div class="check-row"><input type="checkbox" name="sc_match_time" id="sc_match_time" {% if style.sc_match_time %}checked{% endif %}><label for="sc_match_time">Match time</label></div>
+                <label for="end_bug_hold">End of match: bug stays on <span data-show="end_bug_hold">{{ style.end_bug_hold }}</span> s after the winning point</label>
+                <input type="range" name="end_bug_hold" id="end_bug_hold" min="0" max="20" step="1" value="{{ style.end_bug_hold }}">
+                <label for="end_scorecard_after">Then the winner graphic; score card <span data-show="end_scorecard_after">{{ style.end_scorecard_after }}</span> s later (0 = no score card)</label>
+                <input type="range" name="end_scorecard_after" id="end_scorecard_after" min="0" max="60" step="1" value="{{ style.end_scorecard_after }}">
                 <label for="sc_set_times">Minutes above each finished set</label>
                 <select name="sc_set_times" id="sc_set_times">
                     {% for key, label in [('elapsed', 'Match time when the set ended (7, 14)'), ('duration', 'How long each set took (7, 7)'), ('off', 'Off')] %}
