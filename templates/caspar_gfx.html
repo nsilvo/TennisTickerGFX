@@ -237,7 +237,9 @@ function parsePerson(raw){
     const last = titleCase(surname);
     return { key: t.toUpperCase(), first, last, name: [first, last].filter(Boolean).join(' '), country: cm ? cm[1].toUpperCase() : '' };
 }
-const sideEntries = raw => String(raw || '').split('/').map(p => parsePerson(p.trim())).filter(Boolean);
+// A name without "(GBR)" takes the side's country field (set only when every player on the side shares it)
+const sideEntries = (raw, sideCountry) => String(raw || '').split('/').map(p => parsePerson(p.trim())).filter(Boolean)
+    .map(p => p.country ? p : { ...p, country: String(sideCountry || '').trim().toUpperCase() });
 
 // Full names from the player bios (falls back to the feed name)
 const playerCache = new Map();
@@ -283,7 +285,7 @@ const int = v => { const n = parseInt(v, 10); return Number.isFinite(n) ? n : nu
 function renderBumper(){
     const m = matchFor('bumper');
     if (!m) return;
-    const s1 = sideEntries(m.player1_full || m.player1), s2 = sideEntries(m.player2_full || m.player2);
+    const s1 = sideEntries(m.player1_full || m.player1, m.player1_country), s2 = sideEntries(m.player2_full || m.player2, m.player2_country);
     ensurePlayers([...s1, ...s2]);
     document.getElementById('b-name-1').textContent = sideName(s1);
     document.getElementById('b-name-2').textContent = sideName(s2);
@@ -295,7 +297,7 @@ function renderBumper(){
 function renderScorecard(){
     const m = matchFor('scorecard');
     if (!m) return;
-    const s1 = sideEntries(m.player1_full || m.player1), s2 = sideEntries(m.player2_full || m.player2);
+    const s1 = sideEntries(m.player1_full || m.player1, m.player1_country), s2 = sideEntries(m.player2_full || m.player2, m.player2_country);
     ensurePlayers([...s1, ...s2]);
     const played = int(m.sets_played_count) || 0;
     const cols = Math.max(3, played);
@@ -394,7 +396,7 @@ function renderWinner(){
         if (!useSample) return;
         side = '1';                       // preview: show the first side as the winner
     }
-    const entries = sideEntries(side === '1' ? (m.player1_full || m.player1) : (m.player2_full || m.player2));
+    const entries = sideEntries(side === '1' ? (m.player1_full || m.player1) : (m.player2_full || m.player2), m[`player${side}_country`]);
     ensurePlayers(entries);
     document.getElementById('w-name').textContent = sideName(entries);
     document.getElementById('w-flags').innerHTML = flagsHTML(entries);

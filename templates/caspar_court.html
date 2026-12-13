@@ -120,12 +120,14 @@ const iso3ToIso2 = {
 function toISO2(c){ c = String(c || '').toUpperCase(); return iso3ToIso2[c] || c.slice(0,2).toLowerCase(); }
 function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch])); }
 
-// Split a side string into individual players with countries
-function sideEntries(raw){
+// Split a side string into individual players with countries; a name without "(GBR)"
+// takes the side's country field (set only when every player on the side shares it)
+function sideEntries(raw, sideCountry){
+    const fallback = String(sideCountry || '').trim().toUpperCase();
     return String(raw || '').split('/').map(part => {
         const cm = part.match(/\(((?:[A-Za-z.&]{2,4})?)\)/);
         const name = part.replace(/\((?:[A-Za-z.&]{2,4})?\)/g, '').replace(/\s+/g, ' ').trim();
-        return name ? { name, key: name.toUpperCase(), country: cm ? cm[1].toUpperCase() : '' } : null;
+        return name ? { name, key: name.toUpperCase(), country: (cm && cm[1]) ? cm[1].toUpperCase() : fallback } : null;
     }).filter(Boolean);
 }
 
@@ -153,8 +155,8 @@ function flagsHTML(entries){
 
 function renderData(){
     if (!match) return;
-    const s1 = sideEntries(match.player1_full || match.player1);
-    const s2 = sideEntries(match.player2_full || match.player2);
+    const s1 = sideEntries(match.player1_full || match.player1, match.player1_country);
+    const s2 = sideEntries(match.player2_full || match.player2, match.player2_country);
     ensurePlayers([...s1, ...s2]);
 
     // Lower third

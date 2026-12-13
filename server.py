@@ -6278,8 +6278,12 @@ COUNTRY_CODES = {
 
 
 def _staged_side(side, bios):
-    """(full names, feed-style country code) for an LTA side, using saved bios where we have them."""
-    names, countries = [], set()
+    """
+    (full names, feed-style country code, feed-style full name) for an LTA side, using saved
+    bios where we have them. The feed-style full name carries each player's country like the
+    TennisTicker feed ("Paul Jubb (GBR) / Sam Morgan (ESP)"): graphics take flags from it.
+    """
+    names, fulls, countries = [], [], set()
     for p in side:
         first, _, surname = p["name"].partition(" ")
         bio = {}
@@ -6287,11 +6291,14 @@ def _staged_side(side, bios):
             if key in bios:
                 bio = bios[key]
                 break
-        names.append(bio.get("display_name") or p["name"])
+        name = bio.get("display_name") or p["name"]
         country = str(bio.get("country") or "").strip()
-        countries.add(COUNTRY_CODES.get(country.lower(), country.upper() if len(country) == 3 else ""))
+        code = COUNTRY_CODES.get(country.lower(), country.upper() if len(country) == 3 else "")
+        names.append(name)
+        fulls.append(f"{name} ({code})" if code else name)
+        countries.add(code)
     code = countries.pop() if len(countries) == 1 else ""
-    return " / ".join(names) or "TBC", code
+    return " / ".join(names) or "TBC", code, " / ".join(fulls) or "TBC"
 
 
 def lta_sport():
@@ -6344,7 +6351,7 @@ def staged_match_rows(feed_rows):
             continue   # TennisTicker has it live (or finished): its live data takes over
         covered.update(str(fm.get("matchid")) for fm in twins)
 
-        (p1, c1), (p2, c2) = _staged_side(e["sides"][0], bios), _staged_side(e["sides"][1], bios)
+        (p1, c1, f1), (p2, c2, f2) = _staged_side(e["sides"][0], bios), _staged_side(e["sides"][1], bios)
         court = stage.get("court") or lta_display_court(e["lta_court"]) or e["venue"]
         same_court_tname = next((str(fm.get("tname")).strip() for fm in feed_rows
                                  if str(fm.get("court") or "") == court and str(fm.get("tname") or "").strip()), "")
@@ -6360,7 +6367,7 @@ def staged_match_rows(feed_rows):
             "tname": lta_schedule.get("tournament_name") or same_court_tname or tname_default,
             "sport": lta_sport(),
             "tournid": "",
-            "player1": p1, "player2": p2, "player1_full": p1, "player2_full": p2,
+            "player1": p1, "player2": p2, "player1_full": f1, "player2_full": f2,
             "player1_surname": side_surnames(p1, bios).upper(), "player2_surname": side_surnames(p2, bios).upper(),
             "player1_country": c1, "player2_country": c2,
             "matchstatus": "UPCOMING", "is_plan": 1, "winner": "", "winner_name": "",
@@ -6403,7 +6410,7 @@ def lta_result_rows(feed_rows, bios, tname_default=""):
             continue   # scored here: the staged row carries our own result
         if any(lta_orientation(fm, e) for fm in played):
             continue
-        (p1, c1), (p2, c2) = _staged_side(e["sides"][0], bios), _staged_side(e["sides"][1], bios)
+        (p1, c1, f1), (p2, c2, f2) = _staged_side(e["sides"][0], bios), _staged_side(e["sides"][1], bios)
         row = {
             "matchid": STAGED_PREFIX + e["key"],
             "staged": True,     # not a feed row: everything that links or counts feed matches skips it
@@ -6413,7 +6420,7 @@ def lta_result_rows(feed_rows, bios, tname_default=""):
             "matchname": " · ".join(x for x in (e["event"], e["round"]) if x),
             "tname": lta_schedule.get("tournament_name") or tname_default,
             "sport": lta_sport(), "tournid": "",
-            "player1": p1, "player2": p2, "player1_full": p1, "player2_full": p2,
+            "player1": p1, "player2": p2, "player1_full": f1, "player2_full": f2,
             "player1_surname": side_surnames(p1, bios).upper(), "player2_surname": side_surnames(p2, bios).upper(),
             "player1_country": c1, "player2_country": c2,
             "matchstatus": "(completed)", "is_plan": 0, "winner": str(e["winner"]),
