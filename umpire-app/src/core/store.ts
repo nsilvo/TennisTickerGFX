@@ -14,6 +14,8 @@ export interface MatchCard {
   scoring_active: boolean; confirmed: boolean; can_score: boolean; reason: string;
   /** Referee resets so far: a copy from an earlier epoch is out of date and gets wiped. */
   epoch?: number;
+  /** The tournament's ball changes ('' none, or "first/every"); null/absent when the tournament has none set. */
+  balls?: string | null;
   lease: { held: boolean; mine?: boolean; holder_name?: string; takeover_requested_by?: string };
 }
 

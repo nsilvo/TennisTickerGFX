@@ -2732,6 +2732,20 @@ def config_page():
                 manager.save_setting("court_names", json.dumps(court_names))
             message = (f"Saved {len(names)} court name(s); screens show them within a few seconds."
                        if names else "Court names cleared: screens use the automatic names.")
+        elif form_name == 'umpire_balls':
+            # One plan per tournament listed; '-' = not set. Tournaments not on the form keep theirs.
+            plans = umpire_ball_plans()
+            for key, plan in zip(request.form.getlist('ball_key'), request.form.getlist('ball_plan')):
+                key = str(key).strip()[:120]
+                if not key:
+                    continue
+                if plan in UMPIRE_BALL_PLANS:
+                    plans[key] = plan
+                else:
+                    plans.pop(key, None)
+            if manager:
+                manager.save_setting(UMPIRE_BALLS_SETTING, json.dumps(plans))
+            message = "Ball changes saved. The umpire app shows them at the coin toss of each new match."
         elif form_name == 'match_tournid_filter':
             # The feed tournament ID itself is only changeable on /admin
             picked = request.form.getlist('match_tournid')
@@ -2750,9 +2764,23 @@ def config_page():
     stream_config = get_live_stream_config()
     available_courts = get_available_court_numbers()
     bug_logo_url = get_bug_logo_url()
+    # Tournaments with matches now (feed and staged), each with its ball change plan
+    ball_plans = umpire_ball_plans()
+    ball_tournaments = {}
+    for m in (manager.get_latest_data(all_tournaments=True) if manager else []):
+        key = tournament_key(m)
+        if not key:
+            continue
+        row = ball_tournaments.setdefault(key, {"key": key, "tournid": str(m.get('tournid') or '').strip(),
+                                                "tname": str(m.get('tname') or '').strip(), "count": 0,
+                                                "plan": ball_plans.get(key, '-')})
+        row["count"] += 1
 
     response = make_response(render_template(
         'config.html',
+        ball_tournaments=sorted(ball_tournaments.values(), key=lambda r: (r["tname"].lower(), r["key"])),
+        ball_default=ball_plans.get(UMPIRE_BALLS_DEFAULT_KEY, '-'),
+        ball_default_key=UMPIRE_BALLS_DEFAULT_KEY,
         tournament_id=tour_id,
         match_tournid_filter=match_filter,
         result_hold_minutes=RESULT_HOLD_MINUTES,
@@ -4131,7 +4159,42 @@ def _sport_of(match):
     return 'padel' if 'padel' in f"{match.get('tname') or ''} {match.get('matchname') or ''}".lower() else 'tennis'
 
 
-def _umpire_match_card(m, actor, leases, epochs=None):
+UMPIRE_BALL_PLANS = ('', '7/9', '9/11', '11/13')   # '' = no ball changes; "first/every" games
+UMPIRE_BALLS_SETTING = "umpire_ball_plans"
+UMPIRE_BALLS_DEFAULT_KEY = "*"                     # tournaments without a setting of their own
+
+
+def tournament_key(m):
+    """A match's tournament: its TennisTicker tournament id, else its tournament name."""
+    tid = str(m.get('tournid') or '').strip()
+    if tid:
+        return tid
+    name = str(m.get('tname') or '').strip()
+    return f"name:{name}" if name else ''
+
+
+def umpire_ball_plans():
+    """{tournament key: plan} set on the Configuration page (UMPIRE_BALLS_DEFAULT_KEY for the rest)."""
+    raw = manager.get_setting(UMPIRE_BALLS_SETTING) if manager else None
+    try:
+        plans = json.loads(raw) if raw else {}
+    except (ValueError, TypeError):
+        plans = {}
+    if not isinstance(plans, dict):
+        return {}
+    return {str(k): v for k, v in plans.items() if v in UMPIRE_BALL_PLANS}
+
+
+def ball_plan_for(m, plans=None):
+    """The ball change plan for a match's tournament, or None when none is set (the umpire picks)."""
+    plans = umpire_ball_plans() if plans is None else plans
+    key = tournament_key(m)
+    if key and key in plans:
+        return plans[key]
+    return plans.get(UMPIRE_BALLS_DEFAULT_KEY)
+
+
+def _umpire_match_card(m, actor, leases, epochs=None, ball_plans=None):
     mid = str(m.get('matchid'))
     allowed, reason = actor_can_score(actor, mid, m)
     lease = leases.get(mid)
@@ -4146,6 +4209,8 @@ def _umpire_match_card(m, actor, leases, epochs=None):
         "confirmed": bool(state and state.get('confirmed')),
         "can_score": allowed, "reason": reason, "lease": lease_view(lease, actor),
         "epoch": (epochs or {}).get(mid, 0),
+        # The tournament's ball changes (None: not set, the umpire chooses at the coin toss)
+        "balls": ball_plan_for(m, ball_plans),
     }
 
 
@@ -4158,11 +4223,12 @@ def umpire_matches(actor):
     court = _court_key(request.args.get('court'))
     mine = request.args.get('mine') in ('1', 'true', 'yes')
     epochs = store.reset_epochs()
+    ball_plans = umpire_ball_plans()
     cards = []
     for m in manager.get_latest_data():
         if court and _court_key(m.get('court')) != court:
             continue
-        card = _umpire_match_card(m, actor, leases, epochs)
+        card = _umpire_match_card(m, actor, leases, epochs, ball_plans)
         if mine and not card['can_score']:
             continue
         cards.append(card)
@@ -4178,6 +4244,7 @@ def umpire_match(actor, match_id):
     payload = manual_score_response(match_id, actor)
     allowed, reason = actor_can_score(actor, match_id, manager.get_feed_match(match_id))
     payload.update({"can_score": allowed, "reason": reason, "sport": _sport_of(payload.get('match') or {}),
+                    "balls": ball_plan_for(payload.get('match') or {}),
                     "hash": state_hash(manager.manual_scores.get(match_id)), "server_time": time.time(),
                     "last_seq": get_officials().last_seq(match_id)})
     return jsonify(payload)

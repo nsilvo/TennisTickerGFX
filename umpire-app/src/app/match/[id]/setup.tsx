@@ -6,7 +6,7 @@ import { Button, Card, Segmented } from '../../../ui/components';
 import { useLocalMatch, useUmpire } from '../../../ui/context';
 import { DoublesOrder, Pair } from '../../../ui/DoublesOrder';
 import { shortName } from '../../../ui/format';
-import { loadPrefs, MatchPrefs, mmss, prefsKey, sidePlayers, startTimer, timerKey } from '../../../ui/matchview';
+import { BALL_OPTIONS, loadPrefs, MatchPrefs, mmss, prefsKey, sidePlayers, startTimer, timerKey } from '../../../ui/matchview';
 import { C } from '../../../ui/theme';
 
 type Choice = 'serve' | 'receive' | 'end' | 'defer';
@@ -28,6 +28,7 @@ export default function Setup() {
   const [busy, setBusy] = useState(false);
   const [order, setOrder] = useState<Pair>([0, 0]);
   const [recv, setRecv] = useState<Pair>([0, 0]);
+  const [ballsPick, setBallsPick] = useState<string | null>(null);
   const chosen = preset || presets[0]?.[0] || 'tennis_bo3';
 
   if (!match) return null;
@@ -36,6 +37,16 @@ export default function Setup() {
   const teams = [sidePlayers(names[0]), sidePlayers(names[1])] as const;
   // Doubles when either side is a pair ("A / B"); padel is always played in pairs
   const doubles = teams[0].length > 1 || teams[1].length > 1;
+
+  // Ball changes: the tournament's setting, which the umpire may change for this match
+  const tournamentBalls = typeof match.card.balls === 'string' ? match.card.balls : null;
+  const balls = ballsPick ?? tournamentBalls ?? '';
+  const ballName = (v: string) => BALL_OPTIONS.find(o => o.value === v)?.label.replace(/ /g, '') || v;
+  const ballsHint = tournamentBalls === null
+    ? 'No ball changes are set for this tournament: choose them for this match.'
+    : balls === tournamentBalls
+      ? `Set for ${match.card.tname || 'this tournament'}: ${tournamentBalls ? `${ballName(tournamentBalls)} games` : 'no ball changes'}.`
+      : `Changed for this match only (the tournament uses ${tournamentBalls ? ballName(tournamentBalls) : 'no ball changes'}).`;
 
   const other = (3 - toss) as 1 | 2;
   // The toss winner's choice settles the server for "serve" or "receive"; otherwise the other side chooses
@@ -56,11 +67,14 @@ export default function Setup() {
     try {
       // Starting ends from the toss, and the toss itself for the log, kept on this phone
       const saved = await umpire.store.getKv<MatchPrefs>(prefsKey(match.matchid));
-      const prefs = { ...loadPrefs(match.padel, saved), swapEnds: leftSide === 2 };
+      const prefs = { ...loadPrefs(match.padel, saved), swapEnds: leftSide === 2, balls };
       await umpire.store.setKv(prefsKey(match.matchid), prefs);
       await umpire.start(match.matchid, { preset: chosen, firstServer: server, warmup, ...(doubles ? { doubles: { order, recv } } : {}) });
       await umpire.store.addNote(match.matchid, 'toss', {
         text: `${shortName(names[toss - 1])} won the toss and chose ${CHOICE_TEXT[choice]}; ${shortName(names[server - 1])} serves first, ${shortName(names[leftSide - 1])} starts at the umpire's left`,
+      }, umpire.api.serverNow());
+      await umpire.store.addNote(match.matchid, 'balls_plan', {
+        text: `${balls ? ballName(balls) : 'none'}${tournamentBalls !== null && balls !== tournamentBalls ? ' (changed from the tournament setting)' : ''}`,
       }, umpire.api.serverNow());
       // The warm-up countdown starts with the warm-up
       if (warmup) {
@@ -108,6 +122,13 @@ export default function Setup() {
         <Segmented value={leftSide} onChange={setLeftSide} options={sides} />
       </Card>
 
+      <Text style={st.section}>Ball changes</Text>
+      <Card>
+        <Segmented value={balls} onChange={setBallsPick} options={BALL_OPTIONS} />
+        <Text style={[st.hint, balls !== (tournamentBalls ?? balls) && { color: C.amber, fontWeight: '700' }]}>{ballsHint}</Text>
+        <Text style={st.hint}>First change after the first number of games (two fewer, for the warm-up), then every second number.</Text>
+      </Card>
+
       {doubles ? (
         <>
           <Text style={st.section}>Serving order and receiving positions</Text>
@@ -122,7 +143,7 @@ export default function Setup() {
       <View style={st.switchRow}>
         <View style={{ flex: 1 }}>
           <Text style={st.optionText}>Start with warm-up</Text>
-          <Text style={st.hint}>The match goes live with the first point.</Text>
+          <Text style={st.hint}>A countdown runs; the match goes live when it ends, or with the first point.</Text>
         </View>
         <Switch value={warmup} onValueChange={setWarmup} trackColor={{ true: C.green, false: C.line }} thumbColor={C.panel}
           ios_backgroundColor={C.line} {...({ activeThumbColor: C.panel } as object)} />
