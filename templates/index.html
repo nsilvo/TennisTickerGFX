@@ -438,19 +438,55 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
             background: rgba(var(--ink-rgb),0.18);
         }
 
+        /* One bug preview, docked at the bottom: loaded only while open, and outside the match
+           cards (they are rebuilt on every score change, which would reload it every time) */
         .caspar-preview {
-            margin: 8px 14px 0;
+            position: fixed;
+            right: 16px;
+            bottom: 16px;
+            z-index: 50;
+            width: min(640px, calc(100vw - 32px));
             padding: 6px;
-            background: rgba(var(--panel-rgb),0.9);
+            background: rgb(var(--panel-rgb));
             border-radius: 10px;
-            border: 1px solid rgba(var(--ink-rgb),0.08);
+            border: 1px solid rgba(var(--ink-rgb),0.15);
+            box-shadow: 0 8px 28px rgba(0,0,0,0.25);
+        }
+        .caspar-preview-head {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+            padding: 0 4px 4px;
+            font-size: 0.8rem;
+            color: var(--slate);
+        }
+        .caspar-preview-head button {
+            border: 0;
+            background: transparent;
+            color: inherit;
+            font-size: 1.1rem;
+            cursor: pointer;
         }
 
-        .caspar-preview iframe {
+        /* The bug page is laid out for 1920x1080: show that whole frame, scaled to fit */
+        .caspar-preview-frame {
+            position: relative;
             width: 100%;
-            height: 120px;
+            aspect-ratio: 16 / 9;
+            overflow: hidden;
+            border-radius: 6px;
+            background: repeating-conic-gradient(rgba(var(--ink-rgb),0.06) 0% 25%, transparent 0% 50%) 0 0 / 24px 24px;
+        }
+        .caspar-preview iframe {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 1920px;
+            height: 1080px;
             border: none;
             background: transparent;
+            transform-origin: 0 0;
         }
 
         .hidden {
@@ -1147,10 +1183,8 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
                 <a href="/score?match=${encodeURIComponent(matchId)}" target="_blank" class="caspar-btn-alt">Score</a>
                 ${isCompleted && match.court ? `<button type="button" class="caspar-btn-alt" title="Stop holding this result: the court moves on to its next match"
                     onclick="fetch('/api/v1/court/${encodeURIComponent(match.court)}/next', {method: 'POST'}).then(r => r.json()).then(j => alert(j.released && j.released.length ? 'Court moved on to its next match.' : 'This result is not being held on air.'))">Next match</button>` : ''}
-                <button class="caspar-preview-btn" type="button" onclick="togglePreview('${matchId}')">Preview</button>
-            </div>
-            <div id="preview-${matchId}" class="caspar-preview hidden">
-                <iframe src="${casparBugUrl}&preview=1"></iframe>
+                <button class="caspar-preview-btn" type="button" data-preview="${casparBugUrl}&preview=1"
+                    data-label="${`${matchName} ${courtLabel ? '· ' + courtLabel : ''}`.replace(/[&"<>]/g, c => ({'&':'&amp;','"':'&quot;','<':'&lt;','>':'&gt;'}[c]))}" onclick="togglePreview(this)">Preview</button>
             </div>
         `;
 
@@ -1255,11 +1289,37 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
     };
 
     // Global preview toggler for inline bug preview
-    window.togglePreview = function(matchId) {
-        const div = document.getElementById(`preview-${matchId}`);
-        if (!div) return;
-        div.classList.toggle('hidden');
+    // One docked preview: the bug page loads when opened and is removed when closed
+    let previewDock = null;
+    window.togglePreview = function(btn) {
+        const url = btn.dataset.preview;
+        if (!previewDock) {
+            previewDock = document.createElement('div');
+            previewDock.className = 'caspar-preview hidden';
+            previewDock.innerHTML = '<div class="caspar-preview-head"><span></span>'
+                + '<button type="button" title="Close preview" aria-label="Close preview">×</button></div>';
+            previewDock.querySelector('button').onclick = () => closePreview();
+            document.body.appendChild(previewDock);
+        }
+        if (previewDock.dataset.url === url) { closePreview(); return; }
+        closePreview();
+        previewDock.dataset.url = url;
+        previewDock.querySelector('span').textContent = btn.dataset.label || '';
+        const box = document.createElement('div');
+        box.className = 'caspar-preview-frame';
+        const frame = document.createElement('iframe');
+        frame.src = url;
+        box.appendChild(frame);
+        previewDock.appendChild(box);
+        previewDock.classList.remove('hidden');
+        frame.style.transform = `scale(${box.clientWidth / 1920})`;
     };
+    function closePreview() {
+        if (!previewDock) return;
+        previewDock.querySelectorAll('.caspar-preview-frame').forEach(f => f.remove());
+        previewDock.dataset.url = '';
+        previewDock.classList.add('hidden');
+    }
 
     // === SOCKET EVENTS ===
     // === LTA order of play: next unstaged matches per court, one-click staging ===
