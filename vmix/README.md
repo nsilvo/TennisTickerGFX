@@ -95,12 +95,14 @@ For a **single-court GT scoreboard**, point the data source at
 
 ## 4. Serve indicator script (`scripting`)
 
-A vMix script (Settings → Scripting) that shows `SERVE_1.source` or
-`SERVE_2.source` on the scoreboard title for whoever is serving. It reads the
-match ID from the title's `MATCHID.Text` field, polls `/api/v1/vmix` (or one
-court with the `COURT` setting) every 500 ms with a 2 s timeout, and only sends
-commands to vMix when the server changes. The same script is on the web app's
-Help page with a copy button; keep the two identical.
+A vMix script (Settings → Scripting) that shows the `SERVE_1` or `SERVE_2`
+image layer on the scoreboard title for whoever is serving. It never contacts
+the server: two text fields on the title, `p1_serve` and `p2_serve`, are mapped
+to the Data Source columns of the same names (hide them), and the script reads
+them from vMix's state (`API.XML()`) every 250 ms. It looks the layers up on
+the title by name (any case, with or without `.Source`) and sends their exact
+names with the title's input key, when the server changes and again every 5 s.
+The Help page shows this file with a copy button, so it never goes out of date.
 
 vMix runs a script as the body of one routine, so the script must not contain
 `Function`, `Sub` or `Imports` statements (vMix refuses to start it with

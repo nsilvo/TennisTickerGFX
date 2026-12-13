@@ -2627,7 +2627,13 @@ def stats_page():
 
 @app.route('/help')
 def help_page():
-    return render_template("help.html")
+    # The vMix serve script is shown from vmix/scripting itself, so the copy here never goes stale
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "vmix", "scripting"), encoding="utf-8") as f:
+            vmix_script = f.read()
+    except OSError:
+        vmix_script = "' The vMix script file (vmix/scripting) is missing from this server."
+    return render_template("help.html", vmix_script=vmix_script)
 
 
 @app.route('/health')

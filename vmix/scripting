@@ -4,8 +4,16 @@
 ' Copyright (c) 2025 Nathan Silveston. All rights reserved.
 '
 ' Shows SERVE_1 / SERVE_2 on a vMix title according to who is
-' serving in the TennisTicker vMix feed (/api/v1/vmix).
-' The match is chosen by the MATCHID.Text field on that title.
+' serving, read from vMix's own Data Source: two text fields on
+' the title are mapped to the TennisTicker feed's p1_serve and
+' p2_serve columns, and this script shows the matching image.
+' It never contacts the server itself.
+'
+' Title set-up (see the Help page):
+'   - text field p1_serve, mapped to Data Source column p1_serve
+'   - text field p2_serve, mapped to Data Source column p2_serve
+'     (both can be hidden or transparent; they only carry data)
+'   - image layers SERVE_1 and SERVE_2 (the serve indicators)
 '
 ' Install: vMix > Settings > Scripting > Add, paste this whole
 '          script, edit the settings below, OK, then Start.
@@ -13,117 +21,121 @@
 ' Written for the vMix script engine (VB.NET): the script runs
 ' as one routine, so it contains no Function/Sub/Imports
 ' statements and uses fully qualified .NET names.
-' Version: 2.0 (December 2026)
+' Version: 3.0 (December 2026)
 ' ============================================================
 
 ' ---------------- Settings ----------------
-Dim SCOREBOARD As String = "SCOREBOARD"         ' title input name, short title or number
-Dim MATCHID_FIELD As String = "MATCHID.Text"    ' text field holding the match ID
-Dim SERVE_1_IMAGE As String = "SERVE_1.source"  ' image shown when player 1 serves
-Dim SERVE_2_IMAGE As String = "SERVE_2.source"  ' image shown when player 2 serves
-Dim VMIX_DATA_URL As String = "https://scores.nkpa.co.uk/api/v1/vmix"
-Dim COURT As String = ""                        ' optional, e.g. "LTA-IC-8": fetch one court only (faster)
-Dim POLL_MS As Integer = 500                    ' how often to check
-Dim TIMEOUT_MS As Integer = 2000                ' give up on a slow request after this long
+Dim SCOREBOARD As String = "SCOREBOARD"   ' title input name, short title or number
+Dim SERVE_1_DATA As String = "p1_serve"   ' text field mapped to the p1_serve column
+Dim SERVE_2_DATA As String = "p2_serve"   ' text field mapped to the p2_serve column
+Dim SERVE_1_IMAGE As String = "SERVE_1"   ' image (or text) shown when player 1 serves
+Dim SERVE_2_IMAGE As String = "SERVE_2"   ' image (or text) shown when player 2 serves
+                                          ' (field names: any case, with or without ".Text"/".Source")
+Dim POLL_MS As Integer = 250              ' how often to check the title
+Dim REAPPLY_MS As Integer = 5000          ' send the indicators again this often, in case
+                                          ' something else (a title reload) reset them
 ' -------------------------------------------
 
-' Older Windows/.NET defaults can lack TLS 1.2, which HTTPS feeds need
-Try
-    System.Net.ServicePointManager.SecurityProtocol = System.Net.ServicePointManager.SecurityProtocol Or System.Net.SecurityProtocolType.Tls12
-Catch ex As Exception
-    Console.WriteLine("[INIT] Could not enable TLS 1.2: " & ex.Message)
-End Try
-
-Dim url As String = VMIX_DATA_URL
-If COURT <> "" Then
-    url = url & If(url.Contains("?"), "&", "?") & "court=" & System.Uri.EscapeDataString(COURT)
-End If
-
 Dim inputXPath As String = "/vmix/inputs/input[@title=""" & SCOREBOARD & """ or @shortTitle=""" & SCOREBOARD & """ or @number=""" & SCOREBOARD & """]"
-Dim fieldXPath As String = "text[@name=""" & MATCHID_FIELD & """]"
+Dim data1 As String = SERVE_1_DATA.Split("."c)(0).Trim().ToUpperInvariant()
+Dim data2 As String = SERVE_2_DATA.Split("."c)(0).Trim().ToUpperInvariant()
+Dim want1 As String = SERVE_1_IMAGE.Split("."c)(0).Trim().ToUpperInvariant()
+Dim want2 As String = SERVE_2_IMAGE.Split("."c)(0).Trim().ToUpperInvariant()
 
 Dim appliedServe As String = "init"   ' what is on screen now ("init" forces the first update)
+Dim sinceApply As Integer = 0         ' ms since the indicators were last sent
 Dim lastStatus As String = ""         ' last message logged, so the console is not flooded
-Dim failures As Integer = 0
 
-Console.WriteLine("[INIT] Serve script started. Feed: " & url & "  Title: " & SCOREBOARD)
+Console.WriteLine("[INIT] Serve script started. Title: " & SCOREBOARD & "  Data fields: " & SERVE_1_DATA & " / " & SERVE_2_DATA)
 
 Do While True
     Dim status As String = ""
-    Dim serveValue As String = ""     ' "1", "2" or "" (nobody / unknown)
-    Dim haveAnswer As Boolean = False ' False = keep the current indicator (transient error)
+    Dim serveValue As String = ""     ' "1", "2" or "" (nobody serving / not live)
+    Dim ready As Boolean = False      ' True once the title and all four fields were found
+    ' The title's input key and the indicators' exact names (vMix needs them exactly,
+    ' e.g. "SERVE_1.Source"), and whether each indicator is an image or a text field
+    Dim titleKey As String = SCOREBOARD
+    Dim serve1Name As String = ""
+    Dim serve2Name As String = ""
+    Dim serve1Kind As String = "Image"
+    Dim serve2Kind As String = "Image"
 
     Try
-        ' 1. Read the match ID from the scoreboard title (vMix XML state)
+        ' 1. Read the title's fields from vMix's own state
         Dim doc As New System.Xml.XmlDocument()
         doc.LoadXml(API.XML())
         Dim inputNode As System.Xml.XmlNode = doc.SelectSingleNode(inputXPath)
 
         If inputNode Is Nothing Then
             status = "Scoreboard input '" & SCOREBOARD & "' not found"
-            haveAnswer = True
         Else
-            Dim fieldNode As System.Xml.XmlNode = inputNode.SelectSingleNode(fieldXPath)
-            Dim matchId As String = ""
-            If fieldNode IsNot Nothing Then matchId = fieldNode.InnerText.Trim()
+            If inputNode.Attributes("key") IsNot Nothing Then titleKey = inputNode.Attributes("key").Value
+            Dim have1 As Boolean = False
+            Dim have2 As Boolean = False
+            Dim value1 As String = ""
+            Dim value2 As String = ""
+            Dim fieldList As String = ""
 
-            If matchId = "" Then
-                status = "No match ID in " & SCOREBOARD & " / " & MATCHID_FIELD
-                haveAnswer = True
-            Else
-                ' 2. Fetch the feed (short timeout so a slow request never stalls the script)
-                Dim req As System.Net.HttpWebRequest = CType(System.Net.WebRequest.Create(url), System.Net.HttpWebRequest)
-                req.Timeout = TIMEOUT_MS
-                req.ReadWriteTimeout = TIMEOUT_MS
-                req.UserAgent = "vMix-ServeScript/2.0"
-                Dim json As String = ""
-                Using resp As System.Net.WebResponse = req.GetResponse()
-                    Using reader As New System.IO.StreamReader(resp.GetResponseStream())
-                        json = reader.ReadToEnd()
-                    End Using
-                End Using
-                failures = 0
+            For Each node As System.Xml.XmlNode In inputNode.SelectNodes("image|text")
+                If node.Attributes("name") Is Nothing Then Continue For
+                Dim fullName As String = node.Attributes("name").Value
+                Dim baseName As String = fullName.Split("."c)(0).Trim().ToUpperInvariant()
+                Dim kind As String = If(node.Name = "image", "Image", "Text")
+                fieldList = fieldList & If(fieldList = "", "", ", ") & fullName
 
-                ' 3. Find this match's row. Rows are flat objects, so one {...} without nested braces.
-                Dim rowPattern As String = "\{[^{}]*""matchid""\s*:\s*""" & System.Text.RegularExpressions.Regex.Escape(matchId) & """[^{}]*\}"
-                Dim rowMatch As System.Text.RegularExpressions.Match = System.Text.RegularExpressions.Regex.Match(json, rowPattern)
-
-                If Not rowMatch.Success Then
-                    status = "Match " & matchId & " is not the current match on any court in the feed"
-                Else
-                    ' 4. p1_serve / p2_serve are "1" for the serving player, "" otherwise
-                    If System.Text.RegularExpressions.Regex.IsMatch(rowMatch.Value, """p1_serve""\s*:\s*""1""") Then
-                        serveValue = "1"
-                    ElseIf System.Text.RegularExpressions.Regex.IsMatch(rowMatch.Value, """p2_serve""\s*:\s*""1""") Then
-                        serveValue = "2"
-                    End If
-                    status = "Match " & matchId & ": " & If(serveValue = "", "no server (not live)", "player " & serveValue & " serving")
+                ' 2. The serve columns from the Data Source, via their text fields
+                If kind = "Text" AndAlso baseName = data1 Then
+                    have1 = True
+                    value1 = node.InnerText.Trim()
                 End If
-                haveAnswer = True
+                If kind = "Text" AndAlso baseName = data2 Then
+                    have2 = True
+                    value2 = node.InnerText.Trim()
+                End If
+
+                ' The indicators (an image layer wins over a text field of the same name)
+                If baseName = want1 AndAlso (serve1Name = "" OrElse kind = "Image") Then
+                    serve1Name = fullName
+                    serve1Kind = kind
+                End If
+                If baseName = want2 AndAlso (serve2Name = "" OrElse kind = "Image") Then
+                    serve2Name = fullName
+                    serve2Kind = kind
+                End If
+            Next
+
+            If Not have1 OrElse Not have2 Then
+                status = "Text fields " & SERVE_1_DATA & " / " & SERVE_2_DATA & " (mapped to the Data Source) not found on " & SCOREBOARD & ". Its fields: " & fieldList
+            ElseIf serve1Name = "" OrElse serve2Name = "" Then
+                status = "Serve indicators " & SERVE_1_IMAGE & " / " & SERVE_2_IMAGE & " not found on " & SCOREBOARD & ". Its fields: " & fieldList
+            Else
+                ' 3. The serving side's column holds a mark ("1"); the other is blank
+                Dim on1 As Boolean = value1 <> "" AndAlso value1 <> "0"
+                Dim on2 As Boolean = value2 <> "" AndAlso value2 <> "0"
+                If on1 AndAlso Not on2 Then serveValue = "1"
+                If on2 AndAlso Not on1 Then serveValue = "2"
+                status = If(serveValue = "", "No one serving (not live)", "Player " & serveValue & " serving")
+                ready = True
             End If
         End If
     Catch ex As Exception
-        failures = failures + 1
-        status = "Feed/vMix error: " & ex.Message
-        ' After ~10 s of errors, hide the indicators rather than show a stale server
-        If failures * POLL_MS >= 10000 Then haveAnswer = True
+        status = "vMix error: " & ex.Message
     End Try
 
-    ' 5. Change the title only when the serving player changes
-    If haveAnswer AndAlso serveValue <> appliedServe Then
+    ' 4. Change the title when the serving player changes, and send it again every REAPPLY_MS
+    sinceApply = sinceApply + POLL_MS
+    If ready AndAlso (serveValue <> appliedServe OrElse sinceApply >= REAPPLY_MS) Then
         Try
-            If serveValue = "1" Then
-                API.Function("SetImageVisibleOff", Input:=SCOREBOARD, SelectedName:=SERVE_2_IMAGE)
-                API.Function("SetImageVisibleOn", Input:=SCOREBOARD, SelectedName:=SERVE_1_IMAGE)
-            ElseIf serveValue = "2" Then
-                API.Function("SetImageVisibleOff", Input:=SCOREBOARD, SelectedName:=SERVE_1_IMAGE)
-                API.Function("SetImageVisibleOn", Input:=SCOREBOARD, SelectedName:=SERVE_2_IMAGE)
-            Else
-                API.Function("SetImageVisibleOff", Input:=SCOREBOARD, SelectedName:=SERVE_1_IMAGE)
-                API.Function("SetImageVisibleOff", Input:=SCOREBOARD, SelectedName:=SERVE_2_IMAGE)
+            ' Hide first, then show, so both are never on together
+            If serveValue <> "1" Then API.Function("Set" & serve1Kind & "VisibleOff", Input:=titleKey, SelectedName:=serve1Name)
+            If serveValue <> "2" Then API.Function("Set" & serve2Kind & "VisibleOff", Input:=titleKey, SelectedName:=serve2Name)
+            If serveValue = "1" Then API.Function("Set" & serve1Kind & "VisibleOn", Input:=titleKey, SelectedName:=serve1Name)
+            If serveValue = "2" Then API.Function("Set" & serve2Kind & "VisibleOn", Input:=titleKey, SelectedName:=serve2Name)
+            If serveValue <> appliedServe Then
+                Console.WriteLine("[SERVE] " & If(serveValue = "", "Indicators hidden", "Player " & serveValue & " indicator shown (" & If(serveValue = "1", serve1Name, serve2Name) & ")"))
             End If
             appliedServe = serveValue
-            Console.WriteLine("[SERVE] " & If(serveValue = "", "Indicators hidden", "Player " & serveValue & " indicator shown"))
+            sinceApply = 0
         Catch ex As Exception
             status = "Could not update " & SCOREBOARD & ": " & ex.Message
         End Try
