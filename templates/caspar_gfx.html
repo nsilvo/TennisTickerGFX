@@ -87,6 +87,11 @@ body.debug-mode { background: #000; }
 #gfx-scorecard .sc-foot span { font-weight: 400; }
 #gfx-scorecard .sc-foot:empty { display: none; }
 #gfx-scorecard .sc-table { border: var(--sc-line) solid var(--sc-line-c); }
+/* Minutes above each set column ("7'" over set 1), lined up with the cells */
+#gfx-scorecard .sc-times { display: flex; justify-content: flex-end; padding: 0 var(--sc-line) 4px 0;
+    color: var(--sub); font-size: calc(var(--name) * 0.44); font-weight: 600; letter-spacing: 0.02em; }
+#gfx-scorecard .sc-times:empty { display: none; }
+#gfx-scorecard .sc-times span { flex: none; width: var(--sc-cell); text-align: center; }
 #gfx-scorecard .sc-row { display: flex; height: var(--sc-row); }
 #gfx-scorecard .sc-row + .sc-row { border-top: var(--sc-line) solid var(--sc-line-c); }
 #gfx-scorecard .sc-player { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 0 14px 0 16px;
@@ -140,6 +145,7 @@ body.preview #debug-note { display: none; }
             <div class="sc-brand" id="sc-brand"><img class="logo" alt=""><div class="sc-court txt" id="sc-court"></div></div>
             <div class="sc-main">
                 <div class="sc-head txt"><span class="sc-event" id="sc-event"></span><span class="sc-elapsed" id="sc-elapsed"></span></div>
+                <div class="sc-times txt" id="sc-times"></div>
                 <div class="sc-table txt" id="sc-table"></div>
                 <div class="sc-foot txt" id="sc-foot"></div>
             </div>
@@ -319,6 +325,18 @@ function renderScorecard(){
         + `<span class="sc-serve${style.sc_server && serving === String(side) ? ' on' : ''}"></span></div>`
         + sets.map(s => cell(s, side === 1)).join('') + '</div>';
     document.getElementById('sc-table').innerHTML = row(s1, 1) + row(s2, 2);
+
+    // Minutes above each finished set: match time when it ended, or how long it took
+    const start = m.sample ? Date.now() / 1000 - (47 * 60 + 12) : Number(m.clock_start) || 0;
+    const ends = m.sample ? [start + 38 * 60] : (m.set_ends || []).map(Number);
+    const mode = style.sc_set_times;
+    const times = sets.map((_, i) => {
+        if (mode === 'off' || !start || !ends[i]) return '';
+        const from = mode === 'duration' ? (i ? ends[i - 1] : start) : start;
+        return `${Math.max(0, Math.round((ends[i] - from) / 60))}'`;
+    });
+    document.getElementById('sc-times').innerHTML = times.some(Boolean)
+        ? times.map(t => `<span>${esc(t)}</span>`).join('') : '';
 
     // "Mens Singles - Group A" -> event in bold, the rest (round) plain
     const parts = String(m.matchname || '').split(' - ');

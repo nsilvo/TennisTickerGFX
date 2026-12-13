@@ -141,6 +141,12 @@ input[type=range] { width: 100%; }
                 <div class="check-row"><input type="checkbox" name="sc_seeds" id="sc_seeds" {% if style.sc_seeds %}checked{% endif %}><label for="sc_seeds">Seeds (from the LTA order of play)</label></div>
                 <div class="check-row"><input type="checkbox" name="sc_server" id="sc_server" {% if style.sc_server %}checked{% endif %}><label for="sc_server">Marker beside the player serving</label></div>
                 <div class="check-row"><input type="checkbox" name="sc_match_time" id="sc_match_time" {% if style.sc_match_time %}checked{% endif %}><label for="sc_match_time">Match time</label></div>
+                <label for="sc_set_times">Minutes above each finished set</label>
+                <select name="sc_set_times" id="sc_set_times">
+                    {% for key, label in [('elapsed', 'Match time when the set ended (7, 14)'), ('duration', 'How long each set took (7, 7)'), ('off', 'Off')] %}
+                    <option value="{{ key }}" {% if style.sc_set_times == key %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
 
                 <h4>Size and position</h4>
                 <div class="grid2">

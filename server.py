@@ -2405,7 +2405,10 @@ DEFAULT_GFX_STYLE = {
     "sc_server": True,            # marker beside the player serving
     "sc_match_time": True,        # "Match time 47 mins" along the bottom
     "sc_court": True,             # court name under the image
+    "sc_set_times": "elapsed",    # minutes above each finished set: "elapsed" (match time when it ended),
+                                  # "duration" (how long that set took) or "off"
 }
+GFX_SET_TIME_MODES = ("elapsed", "duration", "off")
 GFX_INT_LIMITS = {
     "panel_opacity": (0, 100), "width": (600, 1880), "height": (60, 300), "bottom": (0, 900),
     "split": (25, 75), "step": (0, 80), "bar": (0, 40), "logo_height": (20, 200),
@@ -2435,6 +2438,8 @@ def _clean_gfx_style(values):
         elif key in GFX_BOOL_KEYS:
             style[key] = value in (True, 1, "1", "on", "true")
         elif key == "font" and value in GFX_FONTS:
+            style[key] = value
+        elif key == "sc_set_times" and value in GFX_SET_TIME_MODES:
             style[key] = value
     return style
 
@@ -2509,6 +2514,7 @@ SAMPLE_MATCH = {
     "sets_played_count": 2, "game1": "30", "game2": "15", "player2serve": "1",
     "winner": "", "winner_name": "", "seed1": "1", "seed2": "",
     "clock_start": 0, "clock_end": 0,   # the page runs a made-up 47 minutes for the sample
+    "set_ends": [],                     # ...with the first set ending at 38 minutes
 }
 
 @app.route('/media/<name>', methods=['GET'])
@@ -7745,13 +7751,46 @@ def match_seeds(m):
     return (seeds[0], seeds[1]) if orientation == 1 else (seeds[1], seeds[0])
 
 
+def set_end_times(m, start):
+    """
+    Epoch seconds at which each finished set ended, in order ([] if unknown). Scored here: the
+    last point of each set. Feed: when the score first showed the next set (or the match ended).
+    """
+    mid = str(m.get("matchid") or "")
+    if not mid or not start or manager is None:
+        return []
+    state = manager.manual_scores.get(mid)
+    if state and state.get("started_at"):
+        ends = {}
+        for e in state.get("log") or []:
+            if e.get("set") and e.get("ts"):
+                ends[e["set"]] = max(ends.get(e["set"], 0), int(e["ts"]))
+        done = len(state.get("sets") or [])
+        return [ends[i] for i in range(1, done + 1) if i in ends]
+    ends = []
+    finished = classify_match_status(m) == "COMPLETED"
+    last_ts = 0
+    for h in manager.get_match_history(mid):
+        ts = int(h.get("ts") or 0)
+        if ts < start:
+            continue
+        sets_shown = len(str(h.get("score") or "").split())
+        while len(ends) < sets_shown - 1:
+            ends.append(ts)          # a new set appeared: the one before it had ended
+        last_ts = ts
+    if finished and last_ts and len(ends) < (int(m.get("sets_played_count") or 0)):
+        ends.append(last_ts)
+    return ends
+
+
 def gfx_match(m):
-    """A copy of a match with the extra score card detail: seeds and match start/end time."""
+    """A copy of a match with the extra score card detail: seeds, match start/end time, set end times."""
     if not m:
         return m
     out = dict(m)
     out["seed1"], out["seed2"] = match_seeds(m)
     out["clock_start"], out["clock_end"] = match_clock(m)
+    out["set_ends"] = set_end_times(m, out["clock_start"])
     return out
 
 
