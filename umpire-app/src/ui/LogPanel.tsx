@@ -27,6 +27,10 @@ export function describeNote(n: LocalNote): string {
     case 'clock_start': return `Match start time set to ${d.text}`;
     case 'colour': return `${d.name}: colour ${d.colour}`;
     case 'swap_ends': return 'Ends swapped on screen';
+    case 'toss': return `Toss: ${d.text}`;
+    case 'new_balls': return `New balls (change ${d.change})`;
+    case 'balls_plan': return `Ball changes: ${d.text}`;
+    case 'violation': return `${d.kind === 'time' ? 'Time violation' : `Code violation (${d.offence})`}: warning, ${d.name}`;
     default: return n.kind;
   }
 }
@@ -37,6 +41,8 @@ export function LogPanel({ events, notes, padel, names, colours, players }: {
   players?: [string[], string[]];
 }) {
   const lines = useMemo(() => {
+    const violationText = (d: Record<string, unknown>) =>
+      `${d.violation === 'time' ? 'time violation' : `code violation, ${String(d.offence || '').toLowerCase()}`}, ${names[Number(d.against) - 1] || ''}`;
     const playerName = (side: number, idx: number | undefined) =>
       (idx !== undefined && players?.[side - 1]?.[idx]) || names[side - 1];
     const out: Line[] = [];
@@ -64,6 +70,7 @@ export function LogPanel({ events, notes, padel, names, colours, players }: {
           // In doubles an ace or double fault names the player who served it
           const byServer = lastLog?.sp !== undefined && (kind === 'ace' || kind === 'double_fault') ? ` (${playerName(lastLog.srv, lastLog.sp)})` : '';
           text = `Point ${names[w - 1]}${how ? ` · ${how}${byServer}` : ''}`;
+          if (e.data?.violation) text += ` (${violationText(e.data)})`;
           colour = colours[w - 1];
           if (s.sets.length > before.sets) { tone = 'set'; text += ` · Set ${names[w - 1]}`; }
           else if (lastLog?.gw) { tone = 'game'; text += ` · Game ${names[w - 1]}`; }
@@ -71,13 +78,15 @@ export function LogPanel({ events, notes, padel, names, colours, players }: {
         }
         case 'fault':
           if (lastLog) {
-            text = `Double fault${lastLog.sp !== undefined ? ` (${playerName(lastLog.srv, lastLog.sp)})` : ''} · point ${names[lastLog.w - 1]}`; colour = colours[lastLog.w - 1];
+            const what = e.data?.violation ? `Double fault (${violationText(e.data)})` : e.data?.how === 'foot' ? 'Double fault (foot fault)' : 'Double fault';
+            text = `${what}${lastLog.sp !== undefined ? ` (${playerName(lastLog.srv, lastLog.sp)})` : ''} · point ${names[lastLog.w - 1]}`; colour = colours[lastLog.w - 1];
             if (s.sets.length > before.sets) { tone = 'set'; text += ` · Set ${names[lastLog.w - 1]}`; }
             else if (lastLog.gw) { tone = 'game'; text += ` · Game ${names[lastLog.w - 1]}`; }
           }
-          else text = 'Fault';
+          else text = e.data?.violation ? `Fault (${violationText(e.data)})` : e.data?.how === 'foot' ? 'Foot fault' : 'Fault';
           break;
-        case 'game': text = `Game awarded to ${names[side - 1]}`; tone = 'fix'; colour = colours[side - 1]; break;
+        case 'game': text = e.data?.violation ? `Game penalty: game to ${names[side - 1]} (${violationText(e.data)})` : `Game awarded to ${names[side - 1]}`;
+          tone = 'fix'; colour = colours[side - 1]; break;
         case 'undo': text = 'Undo'; tone = 'fix'; break;
         case 'server': {
           const pl = e.data?.player;

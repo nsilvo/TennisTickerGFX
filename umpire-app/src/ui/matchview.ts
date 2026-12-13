@@ -4,6 +4,7 @@
  * match clock. Nothing here changes the score or goes to the server.
  */
 import type { LocalEvent, LocalNote } from '../core/store';
+import { applyEvent } from '../engine/actions';
 import * as S from '../engine/scoring';
 
 // ---- player colours ------------------------------------------------------------------
@@ -70,16 +71,26 @@ export interface MatchPrefs {
   colours: [string, string];
   input: 'court' | 'buttons';
   surface: Surface;
-  breaks: { changeover: number; set_break: number };   // seconds
+  breaks: { changeover: number; set_break: number; shot_clock: number; toilet: number; attire: number; medical: number };   // seconds
   clockStartMs: number | null;                        // umpire's correction of the start time
   countSuspensions: boolean;                          // rain/light delays count towards match time
   swapEnds: boolean;                                  // umpire's manual swap of ends on screen
+  countUp: boolean;                                   // timers show the time used rather than the time left
+  shotClock: boolean;                                 // time between points, started after each point
+  balls: string;                                      // ball changes: '' (none), or "first/every" games, e.g. "7/9"
 }
+export const DEFAULT_BREAKS = (padel: boolean) => ({ changeover: 90, set_break: 120, shot_clock: padel ? 20 : 25, toilet: 180, attire: 180, medical: 180 });
 export function defaultPrefs(padel: boolean): MatchPrefs {
   return {
     colours: ['blue', 'orange'], input: 'court', surface: padel ? 'padel' : 'hard',
-    breaks: { changeover: 90, set_break: 120 }, clockStartMs: null, countSuspensions: false, swapEnds: false,
+    breaks: DEFAULT_BREAKS(padel), clockStartMs: null, countSuspensions: false, swapEnds: false,
+    countUp: true, shotClock: true, balls: '',
   };
+}
+/** Saved preferences over the defaults (older saves have fewer break times). */
+export function loadPrefs(padel: boolean, saved: Partial<MatchPrefs> | null | undefined): MatchPrefs {
+  const d = defaultPrefs(padel);
+  return { ...d, ...(saved || {}), breaks: { ...d.breaks, ...(saved?.breaks || {}) } };
 }
 export const prefsKey = (matchid: string) => `prefs:${matchid}`;
 export const timerKey = (matchid: string) => `timer:${matchid}`;
@@ -130,7 +141,7 @@ export function serveCourt(state: S.State): 'deuce' | 'ad' {
 
 // ---- break timers ------------------------------------------------------------------------
 
-export type BreakKind = 'changeover' | 'set_break' | 'custom';
+export type BreakKind = 'changeover' | 'set_break' | 'toilet' | 'attire' | 'medical' | 'custom';
 export interface TimerState {
   kind: BreakKind;
   label: string;
@@ -139,8 +150,15 @@ export interface TimerState {
   remainingMs: number;       // when paused
   paused: boolean;
   startedAtMs: number;
+  side?: 1 | 2;              // the player taking a toilet break or medical time-out
 }
-export const BREAK_LABEL: Record<BreakKind, string> = { changeover: 'Changeover', set_break: 'Set break', custom: 'Timer' };
+export const BREAK_LABEL: Record<BreakKind, string> = {
+  changeover: 'Changeover', set_break: 'Set break', toilet: 'Toilet break', attire: 'Change of attire',
+  medical: 'Medical time-out', custom: 'Timer',
+};
+/** Breaks a player takes (counted per player). */
+export const PLAYER_BREAKS = ['toilet', 'attire', 'medical'] as const;
+export type PlayerBreak = typeof PLAYER_BREAKS[number];
 
 /**
  * What the action that turned `prev` into `next` calls for:
@@ -264,4 +282,140 @@ export function matchClock(events: LocalEvent[], notes: LocalNote[], state: S.St
     setMs.push(Math.max(0, b - a - excluded(a, b)));
   }
   return { started: true, startMs, endMs, matchMs: Math.max(0, until - startMs - excluded(startMs, until)), setMs, suspendedMs, pausedNow };
+}
+
+// ---- ball changes --------------------------------------------------------------------------
+
+/** Ball change schedules: first change after N games (two fewer, for the warm-up), then every M. */
+export const BALL_OPTIONS: { value: string; label: string }[] = [
+  { value: '', label: 'None' }, { value: '7/9', label: '7 / 9' }, { value: '9/11', label: '9 / 11' }, { value: '11/13', label: '11 / 13' },
+];
+export function parseBalls(text: string): { first: number; every: number } | null {
+  const m = /^(\d{1,2})\/(\d{1,2})$/.exec(text.trim());
+  return m && Number(m[1]) > 0 && Number(m[2]) > 0 ? { first: Number(m[1]), every: Number(m[2]) } : null;
+}
+
+interface GameSlot { set: number; inSet: number; tiebreak: boolean }
+/** Every game started so far, in order; the game being played now is last. A tie-break is one game. */
+function gameSlots(state: S.State): GameSlot[] {
+  const r = state.rules, out: GameSlot[] = [];
+  state.sets.forEach(([a, b, tb], k) => {
+    const mtb = r.final_set === 'mtb' && k === r.best_of - 1;
+    const n = mtb ? 1 : a + b;
+    const endedInTiebreak = mtb || (tb !== null && tb !== undefined) || (Math.max(a, b) === r.tiebreak_at + 1 && Math.min(a, b) === r.tiebreak_at);
+    for (let j = 0; j < n; j++) out.push({ set: k, inSet: j, tiebreak: endedInTiebreak && j === n - 1 });
+  });
+  if (!state.winner) {
+    const k = state.sets.length, g = state.games[0] + state.games[1];
+    for (let j = 0; j < g; j++) out.push({ set: k, inSet: j, tiebreak: false });
+    out.push({ set: k, inSet: g, tiebreak: S.inTiebreak(state) });
+  }
+  return out;
+}
+
+export interface BallInfo {
+  /** New balls for the game about to start (no point of it played yet). */
+  dueNow: boolean;
+  /** Games from now to the next change (0 = this game), or null while a change waits for the next set. */
+  inGames: number | null;
+  /** A change fell due at the start of a tie-break and waits for the 2nd game of the next set. */
+  delayed: boolean;
+  changes: number;
+}
+
+/**
+ * Ball changes as the Rules of Tennis (Rule 3) set them: after an agreed number of games, the first
+ * one two games early for the warm-up. A tie-break counts as one game; a change never takes place
+ * at the start of a tie-break (or match tie-break) and is delayed to the start of the second game
+ * of the next set. Later changes count from the delayed one.
+ */
+export function ballInfo(state: S.State, plan: string): BallInfo | null {
+  const p = parseBalls(plan);
+  if (!p) return null;
+  const slots = gameSlots(state);
+  let next = p.first, pendingSet = -1;
+  const at = new Set<number>();
+  slots.forEach((g, i) => {
+    if (pendingSet >= 0) {
+      if (g.set > pendingSet && g.inSet === 1) { at.add(i); next = i + p.every; pendingSet = -1; }
+      return;
+    }
+    if (i >= next) {
+      if (g.tiebreak) pendingSet = g.set;
+      else { at.add(i); next = i + p.every; }
+    }
+  });
+  const cur = slots.length - 1;
+  const fresh = !state.winner && state.points[0] + state.points[1] === 0 && state.serve === 1;
+  return {
+    dueNow: fresh && at.has(cur), delayed: pendingSet >= 0, changes: at.size,
+    inGames: pendingSet >= 0 ? null : Math.max(0, next - cur),
+  };
+}
+
+// ---- violations ------------------------------------------------------------------------------
+
+export type ViolationKind = 'code' | 'time';
+export type Penalty = 'warning' | 'point' | 'game' | 'serve';
+export const OFFENCES = [
+  'Ball abuse', 'Racket abuse', 'Audible obscenity', 'Visible obscenity', 'Verbal abuse', 'Physical abuse',
+  'Unsportsmanlike conduct', 'Coaching', 'Delay of game', 'Best effort', 'Leaving the court', 'Other',
+];
+export interface Violation { kind: ViolationKind; side: 1 | 2; penalty: Penalty; offence: string; at: number }
+
+/** Scoring events still standing after undos, in order. */
+export function standingEvents(events: LocalEvent[], padel: boolean): LocalEvent[] {
+  const stack: LocalEvent[] = [];
+  let state: S.State | null = null;
+  for (const e of events) {
+    const top = state?.history[state.history.length - 1];
+    try { state = applyEvent(state, e.type, e.data, padel); } catch { continue; }
+    if (e.type === 'undo') { if (top && state.history[state.history.length - 1] !== top) stack.pop(); continue; }
+    if (state.history[state.history.length - 1] !== top) stack.push(e);
+  }
+  return stack;
+}
+
+/** Each player's code and time violations: warnings are notes, penalties are scoring events. */
+export function violations(events: LocalEvent[], notes: LocalNote[], padel: boolean): Violation[] {
+  const out: Violation[] = [];
+  notes.forEach(n => {
+    const d = n.data as Record<string, unknown>;
+    if (n.kind === 'violation' && (d.side === 1 || d.side === 2))
+      out.push({ kind: d.kind === 'time' ? 'time' : 'code', side: d.side, penalty: 'warning', offence: String(d.offence || ''), at: n.at });
+  });
+  standingEvents(events, padel).forEach(e => {
+    const d = e.data || {};
+    if (!d.violation || (d.against !== 1 && d.against !== 2)) return;
+    const penalty: Penalty = e.type === 'game' ? 'game' : e.type === 'fault' ? 'serve' : 'point';
+    out.push({ kind: d.violation === 'time' ? 'time' : 'code', side: d.against, penalty, offence: String(d.offence || ''), at: e.at });
+  });
+  return out.sort((a, b) => a.at - b.at);
+}
+
+/**
+ * The next penalty under the Point Penalty System: code violations go warning, point penalty,
+ * then a game penalty each time (the referee may default at any stage). Time violations: a warning,
+ * then a fault (loss of serve) for the server or a point penalty for the receiver.
+ */
+export function nextPenalty(list: Violation[], kind: ViolationKind, side: 1 | 2, serving: boolean): Penalty {
+  const n = list.filter(v => v.kind === kind && v.side === side).length;
+  if (kind === 'time') return n === 0 ? 'warning' : serving ? 'serve' : 'point';
+  return n === 0 ? 'warning' : n === 1 ? 'point' : 'game';
+}
+export const PENALTY_LABEL: Record<Penalty, string> = { warning: 'Warning', point: 'Point penalty', game: 'Game penalty', serve: 'Fault (loss of serve)' };
+
+// ---- shot clock (time between points) --------------------------------------------------------
+
+export interface ShotClock { totalMs: number; endsAtMs: number; pausedLeftMs: number | null }
+export const startShot = (seconds: number, nowMs: number): ShotClock => ({ totalMs: seconds * 1000, endsAtMs: nowMs + seconds * 1000, pausedLeftMs: null });
+export const shotLeft = (c: ShotClock, nowMs: number) => (c.pausedLeftMs ?? c.endsAtMs - nowMs);
+export const toggleShot = (c: ShotClock, nowMs: number): ShotClock =>
+  c.pausedLeftMs === null ? { ...c, pausedLeftMs: Math.max(0, c.endsAtMs - nowMs) } : { ...c, endsAtMs: nowMs + c.pausedLeftMs, pausedLeftMs: null };
+
+/** Timer text: time left, or with countUp the time used ("0:00" up to the limit, then on past it). */
+export function timerText(totalMs: number, leftMs: number, countUp: boolean): string {
+  if (!countUp) return mmss(Math.max(0, leftMs));
+  const s = Math.max(0, Math.floor((totalMs - leftMs) / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }

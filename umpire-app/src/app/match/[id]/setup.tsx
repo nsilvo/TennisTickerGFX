@@ -6,8 +6,11 @@ import { Button, Card, Segmented } from '../../../ui/components';
 import { useLocalMatch, useUmpire } from '../../../ui/context';
 import { DoublesOrder, Pair } from '../../../ui/DoublesOrder';
 import { shortName } from '../../../ui/format';
-import { sidePlayers } from '../../../ui/matchview';
+import { loadPrefs, MatchPrefs, prefsKey, sidePlayers } from '../../../ui/matchview';
 import { C } from '../../../ui/theme';
+
+type Choice = 'serve' | 'receive' | 'end' | 'defer';
+const CHOICE_TEXT: Record<Choice, string> = { serve: 'to serve', receive: 'to receive', end: 'an end', defer: 'to let the opponent choose first' };
 
 export default function Setup() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -18,6 +21,9 @@ export default function Setup() {
   const presets = Object.entries(PRESETS).filter(([, p]) => p.sport === sport);
   const [preset, setPreset] = useState<string>('');
   const [server, setServer] = useState<1 | 2>(1);
+  const [toss, setToss] = useState<1 | 2>(1);
+  const [choice, setChoice] = useState<Choice>('serve');
+  const [leftSide, setLeftSide] = useState<1 | 2>(1);
   const [warmup, setWarmup] = useState(true);
   const [busy, setBusy] = useState(false);
   const [order, setOrder] = useState<Pair>([0, 0]);
@@ -26,14 +32,35 @@ export default function Setup() {
 
   if (!match) return null;
   const names = [match.card.player1, match.card.player2];
+  const sides = [{ value: 1 as const, label: shortName(names[0]) }, { value: 2 as const, label: shortName(names[1]) }];
   const teams = [sidePlayers(names[0]), sidePlayers(names[1])] as const;
   // Doubles when either side is a pair ("A / B"); padel is always played in pairs
   const doubles = teams[0].length > 1 || teams[1].length > 1;
 
+  const other = (3 - toss) as 1 | 2;
+  // The toss winner's choice settles the server for "serve" or "receive"; otherwise the other side chooses
+  const pickToss = (winner: 1 | 2, c: Choice) => {
+    setToss(winner); setChoice(c);
+    if (c === 'serve') setServer(winner);
+    if (c === 'receive') setServer((3 - winner) as 1 | 2);
+  };
+  const tossHint = {
+    serve: `${shortName(names[other - 1])} chooses the end.`,
+    receive: `${shortName(names[other - 1])} chooses the end.`,
+    end: `${shortName(names[other - 1])} chooses to serve or receive.`,
+    defer: `${shortName(names[other - 1])} makes the first choice; ${shortName(names[toss - 1])} the other.`,
+  }[choice];
+
   const start = async () => {
     setBusy(true);
     try {
+      // Starting ends from the toss, and the toss itself for the log, kept on this phone
+      const saved = await umpire.store.getKv<MatchPrefs>(prefsKey(match.matchid));
+      await umpire.store.setKv(prefsKey(match.matchid), { ...loadPrefs(match.padel, saved), swapEnds: leftSide === 2 });
       await umpire.start(match.matchid, { preset: chosen, firstServer: server, warmup, ...(doubles ? { doubles: { order, recv } } : {}) });
+      await umpire.store.addNote(match.matchid, 'toss', {
+        text: `${shortName(names[toss - 1])} won the toss and chose ${CHOICE_TEXT[choice]}; ${shortName(names[server - 1])} serves first, ${shortName(names[leftSide - 1])} starts at the umpire's left`,
+      }, umpire.api.serverNow());
       router.replace(`/match/${encodeURIComponent(match.matchid)}`);
     } catch (e) {
       Alert.alert('Could not start', String((e as Error).message || e));
@@ -60,9 +87,19 @@ export default function Setup() {
         ))}
       </Card>
 
-      <Text style={st.section}>Won the toss and serves first</Text>
-      <Segmented value={server} onChange={setServer}
-        options={[{ value: 1, label: shortName(names[0]) }, { value: 2, label: shortName(names[1]) }]} />
+      <Text style={st.section}>Coin toss</Text>
+      <Card>
+        <Text style={st.label}>Won the toss</Text>
+        <Segmented value={toss} onChange={v => pickToss(v, choice)} options={sides} />
+        <Text style={st.label}>Chose</Text>
+        <Segmented value={choice} onChange={c => pickToss(toss, c)}
+          options={[{ value: 'serve', label: 'Serve' }, { value: 'receive', label: 'Receive' }, { value: 'end', label: 'End' }, { value: 'defer', label: 'Defer' }]} />
+        <Text style={st.hint}>{tossHint}</Text>
+        <Text style={st.label}>Serves first</Text>
+        <Segmented value={server} onChange={setServer} options={sides} />
+        <Text style={st.label}>Starts at your left (from the chair)</Text>
+        <Segmented value={leftSide} onChange={setLeftSide} options={sides} />
+      </Card>
 
       {doubles ? (
         <>
@@ -104,4 +141,5 @@ const st = StyleSheet.create({
   radioOn: { borderColor: C.green, backgroundColor: C.green },
   switchRow: { flexDirection: 'row', alignItems: 'center', marginTop: 20, gap: 12 },
   hint: { fontSize: 13, color: C.faint, marginTop: 6 },
+  label: { fontSize: 13, fontWeight: '700', color: C.inkSoft, marginTop: 10, marginBottom: 6 },
 });

@@ -1,13 +1,15 @@
 /** A running break timer with the umpire's controls: -10 s, +10 s, pause/resume, restart, set time, end now. */
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { mmss, PlayerColour, remaining, TimerState } from './matchview';
+import { mmss, PlayerColour, remaining, timerText, TimerState } from './matchview';
 import { C } from './theme';
 
-export function TimerPanel({ timer, nowMs, left, right, onAdjust, onPause, onResume, onRestart, onSetTime, onEnd, overlay }: {
+export function TimerPanel({ timer, nowMs, left, right, onAdjust, onPause, onResume, onRestart, onSetTime, onEnd, overlay, countUp }: {
   timer: TimerState; nowMs: number;
   left?: { initials: string; colour: PlayerColour }; right?: { initials: string; colour: PlayerColour };
   onAdjust: (deltaMs: number) => void; onPause: () => void; onResume: () => void; onRestart: () => void;
   onSetTime: () => void; onEnd: () => void; overlay?: boolean;
+  /** Show the time used (counting up to the limit) instead of the time left. */
+  countUp?: boolean;
 }) {
   const left_ms = remaining(timer, nowMs);
   const over = left_ms <= 0;
@@ -19,8 +21,11 @@ export function TimerPanel({ timer, nowMs, left, right, onAdjust, onPause, onRes
         {left ? <View style={[ts.end, { backgroundColor: left.colour.hex }]}><Text style={[ts.endText, { color: left.colour.ink }]}>{left.initials}</Text></View> : null}
         <View style={{ flex: 1, alignItems: 'center' }}>
           <Text style={ts.kind}>{timer.label.toUpperCase()}{timer.paused ? ' · PAUSED' : ''}</Text>
-          <Text style={[ts.time, warn && { color: C.amber }, over && { color: C.red }]}>{over ? 'TIME' : mmss(left_ms)}</Text>
-          {over ? <Text style={ts.over}>over by {mmss(-left_ms).replace('-', '')}</Text> : null}
+          <Text style={[ts.time, warn && { color: C.amber }, over && { color: C.red }]}>
+            {countUp ? timerText(timer.totalMs, left_ms, true) : over ? 'TIME' : mmss(left_ms)}
+          </Text>
+          {over ? <Text style={ts.over}>{countUp ? 'TIME · ' : ''}over by {mmss(-left_ms).replace('-', '')}</Text>
+            : countUp ? <Text style={ts.of}>of {mmss(timer.totalMs)} · {mmss(left_ms)} left</Text> : null}
         </View>
         {right ? <View style={[ts.end, { backgroundColor: right.colour.hex }]}><Text style={[ts.endText, { color: right.colour.ink }]}>{right.initials}</Text></View> : null}
       </View>
@@ -54,6 +59,7 @@ const ts = StyleSheet.create({
   kind: { fontSize: 12, fontWeight: '900', color: C.inkSoft, letterSpacing: 1 },
   time: { fontSize: 46, fontWeight: '900', color: C.ink, fontVariant: ['tabular-nums'], lineHeight: 52 },
   over: { fontSize: 12, fontWeight: '800', color: C.red },
+  of: { fontSize: 12, fontWeight: '700', color: C.inkSoft },
   row: { flexDirection: 'row', gap: 6 },
   ctl: { flex: 1, minHeight: 44, borderRadius: 10, borderWidth: 1, borderColor: C.line, backgroundColor: C.page, alignItems: 'center', justifyContent: 'center' },
   ctlText: { fontSize: 14, fontWeight: '800', color: C.ink },

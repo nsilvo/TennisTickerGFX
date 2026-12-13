@@ -24,7 +24,9 @@ const TABS: { key: Tab; label: string }[] = [
   { key: 'score', label: 'Score' }, { key: 'officiating', label: 'Officiating' }, { key: 'timers', label: 'Timers' },
   { key: 'stats', label: 'Stats' }, { key: 'log', label: 'Log' }, { key: 'match', label: 'Match' },
 ];
-type SheetKind = null | 'detail1' | 'detail2' | 'end' | 'correct' | 'timer_set' | 'clock_start' | 'order';
+type SheetKind = null | 'detail1' | 'detail2' | 'end' | 'correct' | 'timer_set' | 'clock_start' | 'order' | 'violation' | 'player_break';
+/** A notice over the court that stays until the umpire taps it. */
+interface Notice { kind: 'ends' | 'balls'; title: string; detail: string }
 const SCORING: EventType[] = ['point', 'ace', 'fault', 'game', 'penalty'];
 
 export default function Scoring() {
@@ -50,8 +52,12 @@ export default function Scoring() {
   const [endsBanner, setEndsBanner] = useState('');
   const [entry, setEntry] = useState('');
   const [orderDraft, setOrderDraft] = useState<{ order: Pair; recv: Pair; midSet: boolean }>({ order: [0, 0], recv: [0, 0], midSet: false });
+  const [alerts, setAlerts] = useState<Notice[]>([]);
+  const [shot, setShot] = useState<V.ShotClock | null>(null);
+  const [vio, setVio] = useState<{ kind: V.ViolationKind; side: 1 | 2; offence: string; penalty: V.Penalty | null }>({ kind: 'code', side: 1, offence: '', penalty: null });
+  const [breakKind, setBreakKind] = useState<V.PlayerBreak>('toilet');
   const fired = useRef<Record<string, boolean>>({});
-  useTick(timer ? 250 : 1000);
+  useTick(timer || shot ? 250 : 1000);
 
   const now = useCallback(() => umpire.api.serverNow(), [umpire]);
 
@@ -70,7 +76,7 @@ export default function Scoring() {
   }, [umpire, matchid]);
   useEffect(() => {
     if (!match || prefs) return;
-    void umpire.store.getKv<V.MatchPrefs>(V.prefsKey(matchid)).then(p => setPrefsState({ ...V.defaultPrefs(match.padel), ...(p || {}) }));
+    void umpire.store.getKv<V.MatchPrefs>(V.prefsKey(matchid)).then(p => setPrefsState(V.loadPrefs(match.padel, p)));
   }, [umpire, matchid, match, prefs]);
 
   const setPrefs = useCallback((p: V.MatchPrefs) => { setPrefsState(p); void umpire.store.setKv(V.prefsKey(matchid), p); }, [umpire, matchid]);
@@ -90,6 +96,12 @@ export default function Scoring() {
         void Haptics.notificationAsync(mark === 0 ? Haptics.NotificationFeedbackType.Error : Haptics.NotificationFeedbackType.Warning);
       }
     }
+  });
+  // Shot clock: one haptic when the time between points runs out
+  useEffect(() => {
+    if (!shot || V.shotLeft(shot, nowMs) > 0) return;
+    const id = `shot:${shot.endsAtMs}`;
+    if (!fired.current[id]) { fired.current[id] = true; void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error); }
   });
 
   const state = match?.state || null;
@@ -112,6 +124,9 @@ export default function Scoring() {
     umpire.sync.reportClock(matchid, { match_ms: clock.matchMs, set_ms: clock.setMs.slice(0, done),
                                        paused: clock.pausedNow, ended: clock.endMs != null });
   }, [clock, state, matchid, umpire.sync]);
+  const padel = Boolean(match?.padel);
+  const vlist = useMemo(() => V.violations(events, notes, padel), [events, notes, padel]);
+
   const clockShape = clock?.started ? `${clock.startMs}:${clock.pausedNow}:${clock.endMs}:${prefs?.countSuspensions}` : '';
   useEffect(() => {
     if (clockShape) umpire.sync.pushClock(matchid);
@@ -159,12 +174,17 @@ export default function Scoring() {
     void note('timer_end', { label: timer.label, early, text: V.mmss(V.remaining(timer, now())) });
     setTimer(null);
   };
-  const begin = (kind: V.BreakKind) => {
-    const secs = kind === 'set_break' ? prefs.breaks.set_break : prefs.breaks.changeover;
+  const begin = (kind: V.BreakKind, side?: 1 | 2) => {
+    const secs = kind === 'custom' ? prefs.breaks.changeover : prefs.breaks[kind];
     const t = V.startTimer(kind, secs, now());
+    if (side) { t.side = side; t.label = `${t.label} · ${short[side - 1]}`; }
     setTimer(t);
-    void note('timer_start', { label: t.label, text: V.mmss(t.totalMs) });
+    setShot(null);
+    void note('timer_start', { label: t.label, text: V.mmss(t.totalMs), kind, ...(side ? { side } : {}) });
   };
+  const breaksTaken = (kind: V.PlayerBreak, side: 1 | 2) =>
+    notes.filter(n => n.kind === 'timer_start' && n.data?.kind === kind && n.data?.side === side).length;
+  const openBreak = (kind: V.PlayerBreak) => { setBreakKind(kind); setSheet('player_break'); };
   const timerControls = timer ? {
     onAdjust: (d: number) => { setTimer(V.adjust(timer, d, now())); void note('timer_adjust', { label: timer.label, text: `${d > 0 ? '+' : '−'}${Math.abs(d) / 1000} s` }); },
     onPause: () => { setTimer(V.pause(timer, now())); void note('timer_adjust', { label: timer.label, text: 'paused' }); },
@@ -177,6 +197,8 @@ export default function Scoring() {
   // ---- scoring -----------------------------------------------------------------------------
   const act = async (type: EventType, data: EventData = {}, haptic: 'tap' | 'undo' | 'none' = 'tap') => {
     const prev = state;
+    // The engine may update a state in place: keep what matters from before the action
+    const before = { sets: state.sets.length, games: state.games.join('-'), log: state.log.length, balls: V.ballInfo(state, prefs.balls) };
     try {
       const m = await umpire.score(matchid, type, data);
       setMatch(m);
@@ -185,10 +207,34 @@ export default function Scoring() {
       if (SCORING.includes(type) && timer) endTimer(true);         // scoring is never blocked by a timer
       if (type === 'undo' && timer) endTimer(true);
       const next = m.state;
+      if (type === 'undo') { setShot(null); setAlerts([]); }
       if (next && SCORING.includes(type)) {
         const b = V.breakAfter(prev, next);
         if (b === 'changeover' || b === 'set_break') begin(b);
-        if (b && S.changeOfEnds(next)) { setEndsBanner('CHANGE ENDS'); setTimeout(() => setEndsBanner(''), 2500); }
+        if (b && b !== 'ends' && S.changeOfEnds(next)) { setEndsBanner('CHANGE ENDS'); setTimeout(() => setEndsBanner(''), 2500); }
+        // Notices the umpire taps away: change of ends with no rest (tie-break, after the first
+        // game of a set), then new balls, in that order
+        const queue: Notice[] = [];
+        if (b === 'ends') {
+          queue.push({ kind: 'ends', title: 'CHANGE ENDS', detail: S.inTiebreak(next)
+            ? `Tie-break, ${next.points[0] + next.points[1]} points played. No rest.` : 'After the first game of the set. No rest.' });
+        }
+        const gameDone = next.sets.length !== before.sets || next.games.join('-') !== before.games;
+        const pointDone = next.log.length > before.log;
+        const balls = V.ballInfo(next, prefs.balls);
+        if (gameDone && !next.winner && balls) {
+          if (balls.dueNow) {
+            queue.push({ kind: 'balls', title: 'NEW BALLS', detail: `Ball change ${balls.changes}: new balls for this game.` });
+            void note('new_balls', { change: balls.changes });
+          } else if (balls.delayed && !before.balls?.delayed) {
+            queue.push({ kind: 'balls', title: 'NO NEW BALLS YET', detail: 'A ball change is due, but not before a tie-break. New balls at the start of the 2nd game of the next set.' });
+          }
+        }
+        if (queue.length) setAlerts(queue);
+        // Time between points: runs after a point within a game; a 2nd serve, a game end or a
+        // change of ends waits for the umpire to start it
+        if (prefs.shotClock && pointDone && !gameDone && !b && !next.winner) setShot(V.startShot(prefs.breaks.shot_clock, now()));
+        else setShot(null);
         // Doubles: a new set has started, so both teams may choose their order again
         if (next.dbl && !next.winner && next.sets.length > (prev?.sets.length ?? 0)) openOrder(next, false);
       }
@@ -203,6 +249,7 @@ export default function Scoring() {
   };
   const recordLet = () => {
     void note('let', { serve: state.serve });
+    setShot(null);
     void Haptics.selectionAsync();
     setEndsBanner(state.serve === 2 ? 'LET · 2ND SERVE' : 'LET · 1ST SERVE');
     setTimeout(() => setEndsBanner(''), 1500);
@@ -242,6 +289,59 @@ export default function Scoring() {
       ) : null}
     </>
   );
+
+  // ---- time between points ---------------------------------------------------------------
+  const shotMs = shot ? V.shotLeft(shot, nowMs) : 0;
+  const shotOver = Boolean(shot) && shotMs <= 0;
+  const openVio = (kind: V.ViolationKind, side?: 1 | 2) => {
+    setVio({ kind, side: side ?? (kind === 'time' ? state.server as 1 | 2 : vio.side), offence: '', penalty: null });
+    setSheet('violation');
+  };
+  const shotPill = (
+    <View style={{ flex: 2.2, flexDirection: 'row', gap: 6 }}>
+      <Pressable onPress={() => setShot(shot ? V.toggleShot(shot, now()) : V.startShot(prefs.breaks.shot_clock, now()))}
+        accessibilityRole="button" accessibilityLabel={shot ? (shot.pausedLeftMs !== null ? 'Resume time between points' : 'Pause time between points') : 'Start time between points'}
+        style={({ pressed }) => [st.shot, shot && shotMs <= 5000 && { borderColor: C.amber }, shotOver && { borderColor: C.red, backgroundColor: '#fff1ef' }, pressed && { opacity: 0.75 }]}>
+        <Text style={st.shotLabel}>{shot ? (shot.pausedLeftMs !== null ? 'PAUSED' : 'BETWEEN POINTS') : 'BETWEEN POINTS'}</Text>
+        <Text style={[st.shotTime, shotOver && { color: C.red }, !shot && { color: C.faint, fontSize: 15 }]}>
+          {!shot ? 'Tap to start' : shotOver && !prefs.countUp ? 'TIME' : V.timerText(shot.totalMs, shotMs, prefs.countUp)}
+        </Text>
+      </Pressable>
+      {shotOver ? (
+        <Button title="Time violation" variant="danger" style={{ flex: 1 }} onPress={() => openVio('time', state.server as 1 | 2)} />
+      ) : (
+        <Button title="Reset" variant="secondary" style={{ flex: 0.8 }} disabled={!shot}
+          onPress={() => setShot(V.startShot(prefs.breaks.shot_clock, now()))} />
+      )}
+    </View>
+  );
+
+  // ---- violations ------------------------------------------------------------------------
+  const vioServing = state.server === vio.side;
+  const vioSuggested = V.nextPenalty(vlist, vio.kind, vio.side, vioServing);
+  const vioPenalty: V.Penalty = vio.penalty && (vio.kind === 'code' ? vio.penalty !== 'serve' : ['warning', vioServing ? 'serve' : 'point'].includes(vio.penalty))
+    ? vio.penalty : vioSuggested;
+  const vioCount = vlist.filter(v => v.kind === vio.kind && v.side === vio.side).length + 1;
+  const ordinal = (n: number) => `${n}${['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10 < 4 ? n % 10 : 0]}`;
+  const vioAnnounce = vio.kind === 'code'
+    ? `Code violation, ${(vio.offence || '…').toLowerCase()}, ${vioPenalty === 'warning' ? 'warning' : vioPenalty === 'game' ? 'game penalty' : 'point penalty'}, ${short[vio.side - 1]}`
+    : `Time violation, ${vioPenalty === 'warning' ? 'warning' : vioPenalty === 'serve' ? 'fault' : 'point penalty'}, ${short[vio.side - 1]}`;
+  const recordVio = () => {
+    const { kind, side } = vio;
+    const offence = kind === 'time' ? 'Time violation' : vio.offence;
+    if (kind === 'code' && !offence) { Alert.alert('Choose the offence'); return; }
+    setSheet(null);
+    setTab('score');
+    const detail = { violation: kind, against: side, offence };
+    if (vioPenalty === 'warning') {
+      void note('violation', { kind, side, offence, penalty: 'warning', name: short[side - 1] });
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+    } else if (vioPenalty === 'point') void act('penalty', { side: 3 - side, ...detail });
+    else if (vioPenalty === 'game') void act('game', { side: 3 - side, ...detail });
+    else void act('fault', detail);
+    setEndsBanner(vioAnnounce.toUpperCase());
+    setTimeout(() => setEndsBanner(''), 4000);
+  };
 
   // ---- tabs ------------------------------------------------------------------------------
   const scoreTab = (
@@ -294,17 +394,32 @@ export default function Scoring() {
             {timer && timerControls ? (
               <View pointerEvents="box-none" style={st.timerOverlay}>
                 <View style={{ width: Math.min(560, width - 40) }}>
-                  <TimerPanel overlay timer={timer} nowMs={nowMs} left={sideInfo(left)} right={sideInfo(right)} {...timerControls} />
+                  <TimerPanel overlay timer={timer} nowMs={nowMs} left={sideInfo(left)} right={sideInfo(right)} countUp={prefs.countUp} {...timerControls} />
                 </View>
               </View>
             ) : null}
+            {alerts.length ? (
+              <Pressable style={st.noticeWrap} onPress={() => setAlerts(alerts.slice(1))} accessibilityRole="button"
+                accessibilityLabel={`${alerts[0].title}. Tap to dismiss`}>
+                <View style={[st.notice, alerts[0].kind === 'balls' && { borderColor: C.ball }]}>
+                  <Text style={st.noticeTitle}>{alerts[0].title}</Text>
+                  <Text style={st.noticeDetail}>{alerts[0].detail}</Text>
+                  <Text style={st.noticeTap}>Tap to dismiss{alerts.length > 1 ? ` · ${alerts.length - 1} more` : ''}</Text>
+                </View>
+              </Pressable>
+            ) : null}
           </View>
           <View style={st.row}>
-            <Button title={state.serve === 1 ? 'Fault' : 'Double fault'} variant={state.serve === 1 ? 'secondary' : 'danger'} style={{ flex: 1.3 }}
-              onPress={() => act('fault')} />
-            <Button title="Let" variant="secondary" style={{ flex: 0.8 }} onPress={recordLet} />
-            <Button title="Ace" variant="ball" style={{ flex: 1.3 }} onPress={() => act('ace')} />
+            {prefs.shotClock ? shotPill : <View style={{ flex: 2.2 }} />}
             <Button title="Undo" variant="secondary" style={{ flex: 1 }} disabled={!state.history.length} onPress={() => act('undo', {}, 'undo')} />
+          </View>
+          <View style={st.row}>
+            <Button title={state.serve === 1 ? 'Fault' : 'Double fault'} variant={state.serve === 1 ? 'secondary' : 'danger'} style={{ flex: 1.25 }}
+              onPress={() => act('fault')} />
+            <Button title="Foot fault" variant={state.serve === 1 ? 'secondary' : 'danger'} style={{ flex: 1.25 }}
+              onPress={() => act('fault', { how: 'foot' })} />
+            <Button title="Let" variant="secondary" style={{ flex: 0.8 }} onPress={recordLet} />
+            <Button title="Ace" variant="ball" style={{ flex: 1 }} onPress={() => act('ace')} />
           </View>
         </>
       )}
@@ -337,12 +452,28 @@ export default function Scoring() {
           </>
         ) : off(`Change server to ${short[2 - state.server]}`, 'If the wrong player was set to serve', () => act('server', { side: 3 - state.server }), { disabled: finished })}
       </View>
-      <Text style={st.section}>Penalties</Text>
+      <Text style={st.section}>Violations and penalties</Text>
       <View style={st.grid}>
-        {([1, 2] as const).map(side => off(`Point penalty against ${short[side - 1]}`, `Point to ${short[2 - side]}`,
-          () => confirm(`Point penalty against ${names[side - 1]}?`, () => act('penalty', { side: 3 - side })), { disabled: finished }))}
-        {([1, 2] as const).map(side => off(`Game penalty against ${short[side - 1]}`, `Game to ${short[2 - side]}`,
-          () => confirm(`Game penalty against ${names[side - 1]}?`, () => act('game', { side: 3 - side })), { disabled: finished }))}
+        {off('Code violation', 'Ball or racket abuse, obscenity, coaching, delay… Warning, then point penalty, then game penalty',
+          () => openVio('code'), { disabled: finished })}
+        {off('Time violation', 'Warning, then a fault for the server or a point penalty for the receiver',
+          () => openVio('time'), { disabled: finished })}
+      </View>
+      <View style={[st.card, { marginTop: 6 }]}>
+        {([1, 2] as const).map(side => {
+          const mine = vlist.filter(v => v.side === side);
+          return (
+            <View key={side} style={[st.kv, side === 1 && { borderTopWidth: 0 }]}>
+              <Text style={st.kvKey}>{short[side - 1]}</Text>
+              <Text style={st.kvVal}>{mine.length ? mine.map(v => `${v.kind === 'time' ? 'Time' : v.offence} (${V.PENALTY_LABEL[v.penalty].toLowerCase()})`).join(', ') : 'No violations'}</Text>
+            </View>
+          );
+        })}
+      </View>
+      <Text style={st.section}>Breaks</Text>
+      <View style={st.grid}>
+        {V.PLAYER_BREAKS.map(k => off(V.BREAK_LABEL[k], `${V.mmss(prefs.breaks[k] * 1000)} · taken: ${short[0]} ${breaksTaken(k, 1)}, ${short[1]} ${breaksTaken(k, 2)}`,
+          () => openBreak(k), { disabled: finished }))}
       </View>
       <Text style={st.section}>Corrections</Text>
       <View style={st.grid}>
@@ -356,34 +487,66 @@ export default function Scoring() {
     </ScrollView>
   );
 
-  const stepper = (label: string, value: number, onChange: (v: number) => void) => (
+  const stepper = (label: string, value: number, onChange: (v: number) => void, step = 15) => (
     <View style={st.stepRow}>
       <Text style={st.stepLabel}>{label}</Text>
-      <Button title="−15s" variant="secondary" onPress={() => onChange(Math.max(15, value - 15))} />
+      <Button title={`−${step}s`} variant="secondary" onPress={() => onChange(Math.max(step, value - step))} />
       <Text style={st.stepValue}>{V.mmss(value * 1000)}</Text>
-      <Button title="+15s" variant="secondary" onPress={() => onChange(value + 15)} />
+      <Button title={`+${step}s`} variant="secondary" onPress={() => onChange(value + step)} />
     </View>
   );
-  const setBreak = (kind: 'changeover' | 'set_break', v: number) => {
+  const setBreak = (kind: keyof V.MatchPrefs['breaks'], v: number) => {
     setPrefs({ ...prefs, breaks: { ...prefs.breaks, [kind]: v } });
-    void note('timer_default', { label: V.BREAK_LABEL[kind], text: V.mmss(v * 1000) });
+    void note('timer_default', { label: kind === 'shot_clock' ? 'Time between points' : V.BREAK_LABEL[kind], text: V.mmss(v * 1000) });
   };
+  const balls = V.ballInfo(state, prefs.balls);
+  const ballText = !balls ? 'No ball changes set for this match.'
+    : finished ? `${balls.changes} ball change${balls.changes === 1 ? '' : 's'} in the match.`
+    : balls.delayed ? 'A change waits for the start of the 2nd game of the next set (no new balls before a tie-break).'
+    : balls.dueNow ? 'New balls for this game.'
+    : balls.inGames === 1 ? 'New balls after this game.' : `New balls in ${balls.inGames} games.`;
+  const sw = (label: string, value: boolean, onChange: (v: boolean) => void) => (
+    <View style={st.switchRow}>
+      <Text style={[st.offDetail, { flex: 1 }]}>{label}</Text>
+      <Switch value={value} onValueChange={onChange}
+        trackColor={{ true: C.green, false: C.line }} thumbColor={C.panel} ios_backgroundColor={C.line} {...({ activeThumbColor: C.panel } as object)} />
+    </View>
+  );
   const timersTab = (
     <ScrollView contentContainerStyle={st.pad}>
       <Text style={st.section}>Break timer</Text>
       {timer && timerControls ? (
-        <TimerPanel timer={timer} nowMs={nowMs} left={sideInfo(left)} right={sideInfo(right)} {...timerControls} />
+        <TimerPanel timer={timer} nowMs={nowMs} left={sideInfo(left)} right={sideInfo(right)} countUp={prefs.countUp} {...timerControls} />
       ) : (
         <View style={st.row}>
           <Button title={`Changeover ${V.mmss(prefs.breaks.changeover * 1000)}`} variant="secondary" style={{ flex: 1 }} onPress={() => begin('changeover')} />
           <Button title={`Set break ${V.mmss(prefs.breaks.set_break * 1000)}`} variant="secondary" style={{ flex: 1 }} onPress={() => begin('set_break')} />
         </View>
       )}
-      <Text style={st.hint}>Break timers start by themselves at each change of ends and set break. Scoring the next point ends them.</Text>
-      <Text style={st.section}>Break times for this match</Text>
+      <View style={[st.row, { marginTop: 8 }]}>
+        {V.PLAYER_BREAKS.map(k => (
+          <Button key={k} title={{ toilet: 'Toilet', attire: 'Attire', medical: 'Medical' }[k]} subtitle={V.mmss(prefs.breaks[k] * 1000)}
+            variant="secondary" style={{ flex: 1 }} disabled={finished} onPress={() => openBreak(k)} />
+        ))}
+      </View>
+      <Text style={st.hint}>Changeover and set break timers start by themselves. Toilet, change of attire and medical time-out timers are per player. Scoring the next point ends any timer.</Text>
+      <Text style={st.section}>Times for this match</Text>
       <View style={st.card}>
         {stepper('Changeover', prefs.breaks.changeover, v => setBreak('changeover', v))}
         {stepper('Set break', prefs.breaks.set_break, v => setBreak('set_break', v))}
+        {stepper('Between points', prefs.breaks.shot_clock, v => setBreak('shot_clock', v), 5)}
+        {stepper('Toilet break', prefs.breaks.toilet, v => setBreak('toilet', v), 30)}
+        {stepper('Change of attire', prefs.breaks.attire, v => setBreak('attire', v), 30)}
+        {stepper('Medical time-out', prefs.breaks.medical, v => setBreak('medical', v), 30)}
+        {sw('Count timers up (show the time used)', prefs.countUp, v => setPrefs({ ...prefs, countUp: v }))}
+        {sw('Time between points (starts after each point)', prefs.shotClock, v => { setPrefs({ ...prefs, shotClock: v }); if (!v) setShot(null); })}
+      </View>
+      <Text style={st.section}>Ball changes</Text>
+      <View style={st.card}>
+        <Segmented value={prefs.balls} onChange={v => { setPrefs({ ...prefs, balls: v }); void note('balls_plan', { text: v || 'none' }); }}
+          options={V.BALL_OPTIONS} />
+        <Text style={[st.offDetail, { marginTop: 10, fontWeight: '700', color: C.ink }]}>{ballText}</Text>
+        <Text style={st.hint}>First change after the first number of games (two fewer, for the warm-up), then every second number. A tie-break counts as one game; balls are never changed before a tie-break.</Text>
       </View>
       <Text style={st.section}>Match time</Text>
       <View style={st.card}>
@@ -557,6 +720,41 @@ export default function Scoring() {
           if (changed) void act('doubles', { order: orderDraft.order, recv: orderDraft.recv }, 'none');
         }} />
       </Sheet>
+      <Sheet visible={sheet === 'violation'} title={vio.kind === 'code' ? 'Code violation' : 'Time violation'} onClose={() => setSheet(null)}>
+        <Text style={st.sheetLabel}>Against</Text>
+        <Segmented value={vio.side} onChange={side => setVio({ ...vio, side, penalty: null })}
+          options={[{ value: 1, label: short[0] }, { value: 2, label: short[1] }]} />
+        {vio.kind === 'code' ? (
+          <>
+            <Text style={st.sheetLabel}>Offence</Text>
+            <View style={st.chips}>
+              {V.OFFENCES.map(o => (
+                <Pressable key={o} onPress={() => setVio({ ...vio, offence: o })} accessibilityRole="button" accessibilityState={{ selected: vio.offence === o }}
+                  style={[st.chipOpt, vio.offence === o && st.chipOptOn]}>
+                  <Text style={[st.chipOptText, vio.offence === o && { color: '#fff' }]}>{o}</Text>
+                </Pressable>
+              ))}
+            </View>
+          </>
+        ) : (
+          <Text style={st.hint}>{short[vio.side - 1]} is {vioServing ? 'serving' : 'receiving'}.</Text>
+        )}
+        <Text style={st.sheetLabel}>Penalty ({ordinal(vioCount)} {vio.kind} violation for {short[vio.side - 1]})</Text>
+        <Segmented value={vioPenalty} onChange={penalty => setVio({ ...vio, penalty })}
+          options={(vio.kind === 'code' ? (['warning', 'point', 'game'] as V.Penalty[]) : (['warning', vioServing ? 'serve' : 'point'] as V.Penalty[]))
+            .map(v => ({ value: v, label: { warning: 'Warning', point: 'Point penalty', game: 'Game penalty', serve: 'Fault' }[v] }))} />
+        {vioPenalty !== vioSuggested ? <Text style={[st.hint, { color: C.amber }]}>The rules give {V.PENALTY_LABEL[vioSuggested].toLowerCase()} for this one.</Text> : null}
+        {vio.kind === 'code' && vioCount >= 3 ? <Text style={[st.hint, { color: C.red }]}>From the 3rd code violation each is a game penalty. Call the referee, who decides on a default.</Text> : null}
+        <View style={st.announce}><Text style={st.announceText}>“{vioAnnounce}”</Text></View>
+        <Button title={vioPenalty === 'warning' ? 'Record warning' : `Record ${V.PENALTY_LABEL[vioPenalty].toLowerCase()}`}
+          variant={vioPenalty === 'warning' ? 'primary' : 'danger'} disabled={vio.kind === 'code' && !vio.offence} onPress={recordVio} />
+      </Sheet>
+      <Sheet visible={sheet === 'player_break'} title={`${V.BREAK_LABEL[breakKind]} (${V.mmss(prefs.breaks[breakKind] * 1000)})`} onClose={() => setSheet(null)}
+        options={([1, 2] as const).map(side => ({
+          label: short[side - 1],
+          detail: `Taken so far: ${breaksTaken(breakKind, side)}`,
+          onPress: () => { if (timer) endTimer(true); begin(breakKind, side); setTab('score'); },
+        }))} />
       <Sheet visible={sheet === 'timer_set'} title="Set time remaining" onClose={() => setSheet(null)}>
         <TextInput value={entry} onChangeText={setEntry} style={st.input} keyboardType="numbers-and-punctuation" autoFocus placeholder="1:30" />
         <Button title="Set" onPress={() => {
@@ -608,6 +806,14 @@ const st = StyleSheet.create({
   endsBanner: { position: 'absolute', top: '38%', left: 0, right: 0, alignItems: 'center' },
   endsText: { backgroundColor: C.ball, color: C.ink, fontWeight: '900', fontSize: 22, letterSpacing: 1.5, paddingHorizontal: 22, paddingVertical: 10, borderRadius: 14, overflow: 'hidden' },
   timerOverlay: { position: 'absolute', top: 8, left: 0, right: 0, alignItems: 'center' },
+  noticeWrap: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(10,20,30,0.35)', borderRadius: 18, padding: 16 },
+  notice: { backgroundColor: C.panel, borderRadius: 20, borderWidth: 5, borderColor: C.green, paddingVertical: 22, paddingHorizontal: 24, alignItems: 'center', maxWidth: 520, width: '100%' },
+  noticeTitle: { fontSize: 34, fontWeight: '900', color: C.ink, letterSpacing: 1.5, textAlign: 'center' },
+  noticeDetail: { fontSize: 16, fontWeight: '600', color: C.inkSoft, textAlign: 'center', marginTop: 8 },
+  noticeTap: { fontSize: 13, fontWeight: '800', color: C.green, marginTop: 14, letterSpacing: 0.5, textTransform: 'uppercase' },
+  shot: { flex: 1.4, minHeight: 48, borderRadius: 12, borderWidth: 2, borderColor: C.line, backgroundColor: C.panel, alignItems: 'center', justifyContent: 'center', paddingVertical: 2 },
+  shotLabel: { fontSize: 10, fontWeight: '900', color: C.inkSoft, letterSpacing: 1 },
+  shotTime: { fontSize: 22, fontWeight: '900', color: C.ink, fontVariant: ['tabular-nums'], lineHeight: 26 },
   resultCard: { backgroundColor: C.panel, borderRadius: R.card, borderWidth: 1, borderColor: C.line, borderTopWidth: 4, borderTopColor: C.green, padding: 18, alignItems: 'center' },
   resultLabel: { fontSize: 12, fontWeight: '900', color: C.green, letterSpacing: 1, marginBottom: 6 },
   resultTitle: { fontSize: 24, fontWeight: '900', color: C.ink, textAlign: 'center' },
@@ -635,6 +841,13 @@ const st = StyleSheet.create({
   swatch: { width: 40, height: 40, borderRadius: 20, borderWidth: 2, borderColor: 'rgba(0,0,0,0.12)' },
   swatchOn: { borderWidth: 4, borderColor: C.ink },
   input: { backgroundColor: C.page, borderWidth: 1, borderColor: C.line, borderRadius: 10, padding: 14, fontSize: 22, fontWeight: '800', color: C.ink, marginBottom: 10, textAlign: 'center' },
+  sheetLabel: { fontSize: 12, fontWeight: '900', color: C.inkSoft, textTransform: 'uppercase', letterSpacing: 0.6, marginTop: 12, marginBottom: 6 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  chipOpt: { paddingVertical: 9, paddingHorizontal: 12, borderRadius: 18, borderWidth: 1, borderColor: C.line, backgroundColor: C.page },
+  chipOptOn: { backgroundColor: C.red, borderColor: C.red },
+  chipOptText: { fontSize: 14, fontWeight: '700', color: C.ink },
+  announce: { backgroundColor: C.page, borderRadius: 10, padding: 12, marginVertical: 12 },
+  announceText: { fontSize: 16, fontWeight: '800', color: C.ink, textAlign: 'center' },
   reason: { padding: 12, borderRadius: 10, borderWidth: 1, borderColor: C.line, marginBottom: 6 },
   reasonOn: { backgroundColor: C.red, borderColor: C.red },
   reasonText: { fontWeight: '700', color: C.ink, fontSize: 16 },
