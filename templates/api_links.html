@@ -140,7 +140,7 @@ function rowHTML(label, url){
 function statusBucket(m){
     const s = String(m.matchstatus || '').toUpperCase();
     if (m.is_plan || s === 'UPCOMING') return 'UPCOMING';
-    if (['IN PROGRESS','WARMUP','TEST'].some(k => s.includes(k))) return 'LIVE';
+    if (['IN PROGRESS','WARMUP','TEST','TIME OUT'].some(k => s.includes(k))) return 'LIVE';
     return 'COMPLETED';
 }
 

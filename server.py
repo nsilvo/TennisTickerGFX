@@ -1984,9 +1984,7 @@ def resolve_match(matchid=None, court=None, auto_single_live=False, fallback_any
     # 2) Consider live matches
     live = [
         x for x in all_matches
-        if "IN PROGRESS" in str(x.get("matchstatus", "")).upper()
-        or "TEST" in str(x.get("matchstatus", "")).upper()
-        or "WARMUP" in str(x.get("matchstatus", "")).upper()
+        if any(k in str(x.get("matchstatus", "")).upper() for k in VMIX_LIVE_KEYWORDS)
     ]
 
     if auto_single_live:
@@ -7050,7 +7048,8 @@ def players_page():
 # vMix Data Source Endpoints (flat JSON, one row per court)
 # ====================================================================
 
-VMIX_LIVE_KEYWORDS = ("IN PROGRESS", "WARMUP", "TEST")
+# A time-out ("(Time Out)": medical / toilet break) is a pause in a live match: it keeps the court
+VMIX_LIVE_KEYWORDS = ("IN PROGRESS", "WARMUP", "TEST", "TIME OUT", "TIMEOUT")
 VMIX_SETS_PER_ROW = 5       # per-court endpoint exposes up to 5 sets (tennis best-of-5)
 VMIX_SETS_WIDE = 3          # multi-court board shows 3 sets (padel / best-of-3 tennis)
 VMIX_MAX_COURTS = 8

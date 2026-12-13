@@ -257,7 +257,7 @@ socket.on('match_update', data => {
     // Court rooms can carry corrections for old matches; only follow live ones
     if (match && String(m.matchid) !== String(match.matchid)){
         const st = String(m.matchstatus || '').toUpperCase();
-        const isLive = ['IN PROGRESS','WARMUP','TEST'].some(k => st.includes(k));
+        const isLive = ['IN PROGRESS','WARMUP','TEST','TIME OUT'].some(k => st.includes(k));
         if (!isLive) return;
     }
     handleMatch(m);

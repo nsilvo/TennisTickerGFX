@@ -1272,7 +1272,7 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
 
             const isCompleted = statusUpper.includes('COMPLETED') || statusUpper.includes('FINISHED');
             // A suspended match is still in play: it stays with the live matches, marked as suspended
-            const isLive = !isCompleted && (statusUpper.includes('IN PROGRESS') || statusUpper.includes('TEST') || statusUpper.includes('WARMUP') || statusUpper.includes('SUSPEND'));
+            const isLive = !isCompleted && (statusUpper.includes('IN PROGRESS') || statusUpper.includes('TIME OUT') || statusUpper.includes('TEST') || statusUpper.includes('WARMUP') || statusUpper.includes('SUSPEND'));
             const isPlanned = !isCompleted && !isLive && (isPlanFlag || hasSched || statusUpper.includes('UPCOMING'));
 
             if (isCompleted) {

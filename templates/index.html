@@ -1103,7 +1103,7 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
         const hasSched = (match.schedtime || '').trim() !== '';
 
         let isCompleted = forceCompleted || statusUpper.includes('COMPLETED');
-        let isLive = !isCompleted && (statusUpper.includes('IN PROGRESS') || statusUpper.includes('TEST') || statusUpper.includes('WARMUP') || statusUpper.includes('SUSPEND'));
+        let isLive = !isCompleted && (statusUpper.includes('IN PROGRESS') || statusUpper.includes('TIME OUT') || statusUpper.includes('TEST') || statusUpper.includes('WARMUP') || statusUpper.includes('SUSPEND'));
         let isPlanned = !isLive && !isCompleted && (isPlanFlag || hasSched || statusUpper.includes('UPCOMING'));
 
         if (isCompleted) matchDiv.classList.add('completed');
@@ -1453,8 +1453,8 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
             const isPlanA = a.is_plan === 1 || a.is_plan === "1" || (a.schedtime || '').trim() !== '' || statusA.includes('UPCOMING');
             const isPlanB = b.is_plan === 1 || b.is_plan === "1" || (b.schedtime || '').trim() !== '' || statusB.includes('UPCOMING');
 
-            const isLiveA = !isPlanA && (statusA.includes('IN PROGRESS') || statusA.includes('TEST') || statusA.includes('WARMUP') || statusA.includes('SUSPEND'));
-            const isLiveB = !isPlanB && (statusB.includes('IN PROGRESS') || statusB.includes('TEST') || statusB.includes('WARMUP') || statusB.includes('SUSPEND'));
+            const isLiveA = !isPlanA && (statusA.includes('IN PROGRESS') || statusA.includes('TIME OUT') || statusA.includes('TEST') || statusA.includes('WARMUP') || statusA.includes('SUSPEND'));
+            const isLiveB = !isPlanB && (statusB.includes('IN PROGRESS') || statusB.includes('TIME OUT') || statusB.includes('TEST') || statusB.includes('WARMUP') || statusB.includes('SUSPEND'));
 
             if (isLiveA !== isLiveB) {
                 return isLiveA ? -1 : 1;
@@ -1475,7 +1475,7 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
             const hasSched = (match.schedtime || '').trim() !== '';
 
             const isCompleted = statusUpper.includes('COMPLETED');
-            const isLive = !isCompleted && (statusUpper.includes('IN PROGRESS') || statusUpper.includes('TEST') || statusUpper.includes('WARMUP') || statusUpper.includes('SUSPEND'));
+            const isLive = !isCompleted && (statusUpper.includes('IN PROGRESS') || statusUpper.includes('TIME OUT') || statusUpper.includes('TEST') || statusUpper.includes('WARMUP') || statusUpper.includes('SUSPEND'));
             const isPlanned = !isLive && !isCompleted && (isPlanFlag || hasSched || statusUpper.includes('UPCOMING'));
 
             if (isLive) {
@@ -1505,7 +1505,7 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
             const hasSched = (match.schedtime || '').trim() !== '';
 
             const isCompleted = statusUpper.includes('COMPLETED');
-            const isLive = !isCompleted && (statusUpper.includes('IN PROGRESS') || statusUpper.includes('TEST') || statusUpper.includes('WARMUP') || statusUpper.includes('SUSPEND'));
+            const isLive = !isCompleted && (statusUpper.includes('IN PROGRESS') || statusUpper.includes('TIME OUT') || statusUpper.includes('TEST') || statusUpper.includes('WARMUP') || statusUpper.includes('SUSPEND'));
             const isPlanned = !isLive && !isCompleted && (isPlanFlag || hasSched || statusUpper.includes('UPCOMING'));
 
             if (isLive) {

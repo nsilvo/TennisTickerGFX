@@ -873,7 +873,7 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
         // match if it is actually live.
         if (currentMatchId && String(m.matchid) !== String(currentMatchId)) {
             const st = (m.matchstatus || '').toUpperCase();
-            const isLive = st.includes('IN PROGRESS') || st.includes('WARMUP') || st.includes('TEST');
+            const isLive = st.includes('IN PROGRESS') || st.includes('WARMUP') || st.includes('TEST') || st.includes('TIME OUT');
             if (bugCourt) {
                 // bugCourt is a full court name ("LTA-IC-6") or just its number ("6")
                 const mc = String(m.court || '').trim().toLowerCase();
@@ -904,7 +904,7 @@ Copyright (c) 2025 Nathan Silveston. All rights reserved.
             // First preference: any live match
             const live = matches.filter(m => {
                 const st = (m.matchstatus || '').toUpperCase();
-                return st.includes('IN PROGRESS') || st.includes('TEST');
+                return st.includes('IN PROGRESS') || st.includes('TEST') || st.includes('TIME OUT');
             });
             if (live.length === 1) {
                 updated = live[0];

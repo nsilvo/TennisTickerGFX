@@ -409,7 +409,7 @@ socket.on("match_update", data => {
     // match if it is actually live.
     if (matchId && String(m.matchid) !== String(matchId)) {
         const st = (m.matchstatus || '').toUpperCase();
-        const isLive = st.includes('IN PROGRESS') || st.includes('WARMUP') || st.includes('TEST');
+        const isLive = st.includes('IN PROGRESS') || st.includes('WARMUP') || st.includes('TEST') || st.includes('TIME OUT');
         if (!isLive) return;
     }
 
