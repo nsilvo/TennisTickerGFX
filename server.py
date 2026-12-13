@@ -2363,7 +2363,10 @@ def save_bug_logo_upload(uploaded_file):
 
 GFX_STYLE_SETTING_KEY = "gfx_style"
 GFX_BUMPER_MEDIA_NAME = "gfx_bumper"
-GFX_KINDS = ("bumper", "scorecard", "winner")
+# player1 / player2: name lower third for one side; commentator: a name typed in on /control
+GFX_KINDS = ("bumper", "scorecard", "winner", "player1", "player2", "commentator")
+COMMENTATOR_SETTING_KEY = "gfx_commentators"   # {court: {"name": ..., "role": ...}}
+COMMENTATOR_DEFAULT_ROLE = "Commentator"
 GFX_FONTS = {
     # key: (CSS family, Google Fonts family or None)
     "oswald": ("'Oswald', 'Arial Narrow', sans-serif", "Oswald:wght@300;400;500;600;700"),
@@ -7949,12 +7952,63 @@ def gfx_matches(court=None, matchid=None):
     return {"current": current, "next": current if same else gfx_match(nxt), "now": int(time.time())}
 
 
+_commentator_lock = Lock()
+
+
+def _all_commentators():
+    raw = manager.get_setting(COMMENTATOR_SETTING_KEY) if manager else None
+    try:
+        saved = json.loads(raw) if raw else {}
+    except (ValueError, TypeError):
+        saved = {}
+    return saved if isinstance(saved, dict) else {}
+
+
+def get_commentator(court):
+    """The commentator lower third's text for a court: {"name", "role"} (name "" until one is typed in)."""
+    c = _all_commentators().get(str(court or "").strip()) or {}
+    return {"name": str(c.get("name") or "").strip(),
+            "role": str(c.get("role") or "").strip() or COMMENTATOR_DEFAULT_ROLE}
+
+
+@app.route('/api/v1/court/<path:court>/commentator', methods=['GET'])
+def court_commentator(court):
+    """The commentator name and role shown by the commentator lower third on a court."""
+    return jsonify({"status": "success", "court": str(court).strip(), "commentator": get_commentator(court)})
+
+
+@app.route('/api/v1/court/<path:court>/commentator', methods=['POST'])
+@admin_required
+def court_commentator_save(court):
+    """Set the commentator lower third's text for a court (Graphics Control page). JSON or form: name, role."""
+    if not manager:
+        return jsonify({"error": "Settings are unavailable."}), 503
+    court = str(court).strip()
+    body = request.get_json(silent=True) or request.form or {}
+    name = re.sub(r"\s+", " ", str(body.get("name") or "")).strip()[:80]
+    role = re.sub(r"\s+", " ", str(body.get("role") or "")).strip()[:60]
+    if not court:
+        return jsonify({"error": "Court is required."}), 400
+    with _commentator_lock:
+        saved = _all_commentators()
+        saved[court] = {"name": name, "role": role}
+        manager.save_setting(COMMENTATOR_SETTING_KEY, json.dumps(saved))
+    commentator = get_commentator(court)
+    payload = {"court": court, "commentator": commentator}
+    socketio.emit('gfx_text', payload, to=court_room(court))
+    if normalize_court_number(court):
+        socketio.emit('gfx_text', payload, to=f"courtnum_{normalize_court_number(court)}")
+    return jsonify({"status": "success", **payload})
+
+
 @app.route('/api/v1/court/<path:court>/gfx', methods=['GET'])
 def court_gfx_data(court):
-    """Data for the match graphics on a court: current match (score card, winner) and bumper match,
-    plus the end-of-match timings (so an overlay picks up a change without being reloaded)."""
+    """Data for the match graphics on a court: current match (score card, winner, player names) and
+    bumper match, the commentator's name, plus the end-of-match timings (so an overlay picks up a
+    change without being reloaded)."""
     style = get_gfx_style()
     return jsonify({**gfx_matches(court=court, matchid=request.args.get("matchid")),
+                    "commentator": get_commentator(court),
                     "end": {k: style[k] for k in ("end_bug_hold", "end_scorecard_after")}})
 
 
@@ -7972,6 +8026,7 @@ def caspar_gfx():
     graphic = (request.args.get("graphic") or '').strip().lower()
     preview = (request.args.get("preview") or '').strip().lower()
     data = gfx_matches(court=court, matchid=matchid) if (court or matchid) else {"current": None, "next": None}
+    data["commentator"] = get_commentator(court) if court else {"name": "", "role": COMMENTATOR_DEFAULT_ROLE}
     overrides = None
     if request.args.get("style"):
         try:
@@ -8056,13 +8111,13 @@ def caspar_scoreboard():
 # Per-court graphics page + show/hide control API
 # ====================================================================
 
-GRAPHIC_NAMES = ("bug", "lower_third", "winner", "bumper", "scorecard", "clock")
+GRAPHIC_NAMES = ("bug", "lower_third", "winner", "bumper", "scorecard", "clock", "player1", "player2", "commentator")
 GRAPHIC_ACTIONS = ("show", "hide")
 # "clock" = match time on the bug; until a court switches it, it follows the bug editor's setting
 GRAPHICS_DEFAULT = {"bug": True, "lower_third": False, "winner": False, "bumper": False, "scorecard": False,
-                    "clock": False}
-# These share the bottom centre of the screen: showing one takes the others off
-GRAPHICS_BOTTOM = ("lower_third", "winner", "bumper", "scorecard")
+                    "clock": False, "player1": False, "player2": False, "commentator": False}
+# These share the bottom of the screen: showing one takes the others off
+GRAPHICS_BOTTOM = ("lower_third", "winner", "bumper", "scorecard", "player1", "player2", "commentator")
 GRAPHICS_STATE = {}  # court -> {graphic: visible}
 
 
@@ -8081,8 +8136,10 @@ def graphics_command(court, graphic, action):
     """
     Show/hide a graphic on a court's graphics page (/caspar/court/).
     GET or POST e.g. /api/v1/graphics/LTA-OC-1/lower_third/show
-    Graphics: bug, lower_third, winner, bumper, scorecard, clock (match time on the bug). Actions: show, hide.
-    Showing a bottom-centre graphic (lower third, winner, bumper, score card) hides the others.
+    Graphics: bug, lower_third, winner, bumper, scorecard, clock (match time on the bug), player1 /
+    player2 (one side's name lower third), commentator (name set on /control). Actions: show, hide.
+    Showing a bottom graphic (lower third, winner, bumper, score card, player / commentator names)
+    hides the others.
     """
     court = str(court).strip()
     graphic = graphic.strip().lower()
@@ -8200,7 +8257,8 @@ def graphics_control(court):
         court=court,
         base=request.host_url.rstrip('/'),
         graphics_state=get_graphics_state(court),
-        data=gfx_matches(court=court),
+        data={**gfx_matches(court=court), "commentator": get_commentator(court)},
+        bug_bottom=str(get_bug_style().get("corner") or "").startswith("bottom"),
     ))
     response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
     return response

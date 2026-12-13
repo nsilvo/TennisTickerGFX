@@ -180,9 +180,15 @@ async function build(){
         rows += rowHTML('Winner show / hide', `${ORIGIN}/api/v1/graphics/${enc}/winner/show`);
         rows += rowHTML('Match bumper show / hide', `${ORIGIN}/api/v1/graphics/${enc}/bumper/show`);
         rows += rowHTML('Score card show / hide', `${ORIGIN}/api/v1/graphics/${enc}/scorecard/show`);
+        rows += rowHTML('Player 1 name show / hide', `${ORIGIN}/api/v1/graphics/${enc}/player1/show`);
+        rows += rowHTML('Player 2 name show / hide', `${ORIGIN}/api/v1/graphics/${enc}/player2/show`);
+        rows += rowHTML('Commentator name show / hide', `${ORIGIN}/api/v1/graphics/${enc}/commentator/show`);
         rows += rowHTML('Bumper only (CasparCG play / stop)', `${ORIGIN}/caspar/gfx/?court=${enc}&graphic=bumper`);
         rows += rowHTML('Score card only (CasparCG play / stop)', `${ORIGIN}/caspar/gfx/?court=${enc}&graphic=scorecard`);
         rows += rowHTML('Winner only (CasparCG play / stop)', `${ORIGIN}/caspar/gfx/?court=${enc}&graphic=winner`);
+        rows += rowHTML('Player 1 name only (CasparCG play / stop)', `${ORIGIN}/caspar/gfx/?court=${enc}&graphic=player1`);
+        rows += rowHTML('Player 2 name only (CasparCG play / stop)', `${ORIGIN}/caspar/gfx/?court=${enc}&graphic=player2`);
+        rows += rowHTML('Commentator only (CasparCG play / stop)', `${ORIGIN}/caspar/gfx/?court=${enc}&graphic=commentator`);
         rows += rowHTML('Bug show / hide', `${ORIGIN}/api/v1/graphics/${enc}/bug/show`);
         rows += rowHTML('Match time on the bug show / hide', `${ORIGIN}/api/v1/graphics/${enc}/clock/show`);
         rows += rowHTML('Graphics control page', `${ORIGIN}/control/${enc}`);

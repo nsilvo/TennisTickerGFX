@@ -1,7 +1,8 @@
 <!--
 File: templates/graphics_control.html
 Description: Show/hide buttons for one court's graphics (score bug, player names, bumper, score card,
-             winner), for vMix or any player showing /caspar/court/, with a live preview of that page.
+             winner, player / commentator name lower thirds), the commentator's name, for vMix or any
+             player showing /caspar/court/, with a live preview of that page.
 -->
 <!DOCTYPE html>
 <html lang="en">
@@ -88,13 +89,30 @@ Description: Show/hide buttons for one court's graphics (score bug, player names
             <section class="ui-card">
                 <div class="gc-tiles" id="tiles"></div>
                 <div class="gc-actions">
-                    <button class="ui-btn" type="button" id="clear-bottom" title="Esc">Take off names / bumper / score card / winner</button>
+                    <button class="ui-btn" type="button" id="clear-bottom" title="Esc">Take off the bottom graphic</button>
                     <button class="ui-btn" type="button" id="next-match">Move on to the next match</button>
                 </div>
-                <p class="gc-note">Only one of names, bumper, score card and winner is on at a time: putting one on takes the
-                   others off. The score bug steps aside while the bumper, score card or winner is up and comes back after.
-                   When a match finishes the overlay puts the winner up by itself. Keys <span class="ui-mono">1</span>–<span class="ui-mono">6</span>
+                <p class="gc-note">Only one bottom graphic (names, bumper, score card, winner, player or commentator name) is on at a
+                   time: putting one on takes the others off. The score bug steps aside while the bumper, score card or winner is
+                   up and comes back after. When a match finishes the overlay puts the winner up by itself, and a new match takes
+                   the last match's player names off. Keys <span class="ui-mono">1</span>–<span class="ui-mono">9</span>
                    switch the graphics, <span class="ui-mono">Esc</span> takes the bottom one off.</p>
+            </section>
+
+            <section class="ui-card" style="margin-top:14px">
+                <form id="commentator-form" autocomplete="off">
+                    <strong>Commentator</strong>
+                    <p class="ui-hint" style="margin:4px 0 10px">The name on the Commentator graphic for this court. It is kept until you
+                       change it; saving while the graphic is on air changes it on screen.</p>
+                    <div style="display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1.2fr) auto;gap:8px;align-items:end">
+                        <label style="display:grid;gap:4px">Name
+                            <input class="ui-input" type="text" id="com-name" maxlength="80" placeholder="e.g. Jamie Morgan"></label>
+                        <label style="display:grid;gap:4px">Line under the name
+                            <input class="ui-input" type="text" id="com-role" maxlength="60" placeholder="Commentator"></label>
+                        <button class="ui-btn primary" type="submit" id="com-save">Save</button>
+                    </div>
+                    <p class="gc-note" id="com-msg" style="min-height:1.2em"></p>
+                </form>
             </section>
 
             <section class="ui-card" style="margin-top:14px">
@@ -132,7 +150,8 @@ Description: Show/hide buttons for one court's graphics (score bug, player names
     "court": court,
     "base": base,
     "state": graphics_state,
-    "data": data
+    "data": data,
+    "bug_bottom": bug_bottom
 } | tojson }}</script>
 <script>
 const CFG = JSON.parse(document.getElementById('gc-config').textContent);
@@ -141,15 +160,19 @@ const C = encodeURIComponent(COURT);
 let state = CFG.state || {};
 let data = CFG.data || { current: null, next: null };
 
+// New graphics go on the end so the number keys operators already know stay the same
 const GRAPHICS = [
     { id: 'bug',         title: 'Score bug',    sub: 'Live score, top corner' },
-    { id: 'lower_third', title: 'Player names', sub: 'Names and flags' },
+    { id: 'lower_third', title: 'Both players', sub: 'Names and flags, side by side' },
     { id: 'bumper',      title: 'Bumper',       sub: 'Who is about to play' },
     { id: 'scorecard',   title: 'Score card',   sub: 'Set scores' },
     { id: 'winner',      title: 'Winner',       sub: 'Result' },
     { id: 'clock',       title: 'Match time',   sub: 'Clock on the score bug' },
+    { id: 'player1',     title: 'Player 1 name', sub: 'Logo and name' },
+    { id: 'player2',     title: 'Player 2 name', sub: 'Logo and name' },
+    { id: 'commentator', title: 'Commentator',  sub: 'Logo and name' },
 ];
-const BOTTOM = ['lower_third', 'bumper', 'scorecard', 'winner'];
+const BOTTOM = ['lower_third', 'bumper', 'scorecard', 'winner', 'player1', 'player2', 'commentator'];
 
 function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch])); }
 function int(v){ const n = parseInt(v, 10); return isNaN(n) ? 0 : n; }
@@ -175,7 +198,9 @@ tilesEl.innerHTML = GRAPHICS.map((g, i) =>
         <span class="t">${g.title}</span><span class="s" data-sub>${g.sub}</span><span class="pill" data-pill>Off</span></button>`).join('');
 
 function render(){
-    const bottomUp = GRAPHICS.find(g => ['bumper', 'scorecard', 'winner'].includes(g.id) && state[g.id]);
+    // Same rule as the overlay: names only move the bug when it sits in a bottom corner
+    const asideFor = ['bumper', 'scorecard', 'winner', ...(CFG.bug_bottom ? ['player1', 'player2', 'commentator'] : [])];
+    const bottomUp = GRAPHICS.find(g => asideFor.includes(g.id) && state[g.id]);
     const winnerReady = hasWinner(data.current);
     tilesEl.querySelectorAll('.gc-tile').forEach(t => {
         const id = t.dataset.g, on = !!state[id];
@@ -188,6 +213,16 @@ function render(){
         if (aside) sub = `Back when the ${bottomUp.title.toLowerCase()} goes`;
         if (id === 'winner' && !winnerReady && !on) sub = 'No result yet';
         if (id === 'bumper' && data.next && !aside) sub = names(data.next);
+        if (id === 'player1' || id === 'player2'){
+            const side = id.slice(-1);
+            sub = data.current ? (sideName(data.current[`player${side}_full`] || data.current[`player${side}`]) || '—') : 'No match on this court';
+            t.disabled = !data.current && !on;
+        }
+        if (id === 'commentator'){
+            const c = data.commentator || {};
+            sub = c.name ? `${c.name}${c.role ? ' · ' + c.role : ''}` : 'Type the name below first';
+            t.disabled = !c.name && !on;
+        }
         t.querySelector('[data-sub]').textContent = sub;
         if (id === 'winner') t.disabled = !winnerReady && !on;
     });
@@ -244,10 +279,49 @@ document.addEventListener('keydown', ev => {
     else if (ev.key === 'Escape'){ ev.preventDefault(); clearBottom(); }
 });
 
+// ---------- Commentator name ----------
+const comName = document.getElementById('com-name'), comRole = document.getElementById('com-role');
+const comMsg = document.getElementById('com-msg');
+let comSaved = { name: '', role: '' };
+function fillCommentator(force){
+    const c = data.commentator || { name: '', role: '' };
+    // Leave the boxes alone while someone is typing in them (unless this is their own save)
+    const editing = [comName, comRole].includes(document.activeElement)
+        || comName.value !== comSaved.name || comRole.value !== comSaved.role;
+    if (force || !editing){
+        comName.value = c.name || '';
+        comRole.value = c.role || '';
+        comSaved = { name: comName.value, role: comRole.value };
+    }
+}
+document.getElementById('commentator-form').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    comMsg.textContent = 'Saving…';
+    try {
+        const r = await fetch(`/api/v1/court/${C}/commentator`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: comName.value, role: comRole.value }),
+        });
+        const j = r.ok ? await r.json() : null;
+        if (!j || !j.commentator) throw new Error('save failed');
+        data.commentator = j.commentator;
+        fillCommentator(true);
+        render();
+        comMsg.textContent = j.commentator.name ? (state.commentator ? 'Saved - changed on air.' : 'Saved.') : 'Cleared.';
+    } catch(e){
+        comMsg.textContent = 'Could not save - are you still signed in? Reload the page and try again.';
+    }
+});
+// Saved from another control page for this court
+function onCommentatorText(d){
+    if (!d || String(d.court) !== COURT || !d.commentator) return;
+    data.commentator = d.commentator; fillCommentator(false); render();
+}
+
 // ---------- Live updates ----------
 let dataTimer = null;
 async function refreshData(){
-    try { data = await (await fetch(`/api/v1/court/${C}/gfx`)).json(); renderMatch(); } catch(e){}
+    try { data = await (await fetch(`/api/v1/court/${C}/gfx`)).json(); renderMatch(); fillCommentator(false); } catch(e){}
 }
 function refreshDataSoon(){ clearTimeout(dataTimer); dataTimer = setTimeout(refreshData, 400); }
 async function refreshState(){
@@ -264,6 +338,7 @@ socket.on('graphic_command', d => {
     state = d.state || state; render();
 });
 socket.on('match_update', refreshDataSoon);
+socket.on('gfx_text', onCommentatorText);
 setInterval(refreshState, 15000);
 setInterval(refreshData, 30000);
 
@@ -294,6 +369,7 @@ document.addEventListener('click', async ev => {
 });
 
 renderMatch();
+fillCommentator(true);
 </script>
 </body>
 </html>

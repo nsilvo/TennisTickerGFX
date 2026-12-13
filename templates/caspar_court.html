@@ -100,7 +100,8 @@ body.debug-mode #debug-note { display: block; }
     "preview": preview,
     "state": graphics_state,
     "match": match_data or None,
-    "end": end_timing
+    "end": end_timing,
+    "bug_bottom": (bug_style.corner or "").startswith("bottom")
 } | tojson }}</script>
 <script>
 const CFG = JSON.parse(document.getElementById('court-config').textContent);
@@ -177,8 +178,10 @@ function setVisible(id, on){
     if (el.classList.contains('visible') !== on) el.classList.toggle('visible', on);
 }
 function applyState(){
-    // The bug steps aside while a bumper, score card or winner graphic is on screen
-    const wantBug = !!gfxState.bug && !(gfxState.bumper || gfxState.scorecard || gfxState.winner);
+    // The bug steps aside while a bumper, score card or winner graphic is on screen, and for a name
+    // lower third only when the bug sits in a bottom corner (where the two would overlap)
+    const nameUp = gfxState.player1 || gfxState.player2 || gfxState.commentator;
+    const wantBug = !!gfxState.bug && !(gfxState.bumper || gfxState.scorecard || gfxState.winner || (CFG.bug_bottom && nameUp));
     if (wantBug !== bugShown){
         try {
             document.getElementById('bug-frame').contentWindow.postMessage(wantBug ? 'show' : 'hide', '*');
@@ -239,10 +242,15 @@ function handleMatch(m){
         sendCommand('winner', 'hide');
         sendCommand('scorecard', 'hide');
         sendCommand('lower_third', 'hide');
+        if (gfxState.player1) sendCommand('player1', 'hide');
+        if (gfxState.player2) sendCommand('player2', 'hide');
         sendCommand('bug', 'show');
     } else if (prevId && String(m.matchid) !== prevId && !hasWinner){
         cancelEndSequence();
         sendCommand('winner', 'hide');
+        // The names on air belonged to the last match
+        if (gfxState.player1) sendCommand('player1', 'hide');
+        if (gfxState.player2) sendCommand('player2', 'hide');
         sendCommand('bug', 'show');
     }
     lastWinner = hasWinner;

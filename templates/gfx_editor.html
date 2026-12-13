@@ -1,6 +1,6 @@
 <!--
 File: templates/gfx_editor.html
-Description: Look of the match bumper, score card and winner graphics, the bumper image,
+Description: Look of the match bumper, score card, winner and name graphics, the bumper image,
              and a live preview that is always on screen.
 -->
 <!DOCTYPE html>
@@ -184,6 +184,8 @@ input[type=range] { width: 100%; }
                         <button type="button" data-kind="bumper" class="on">Bumper</button>
                         <button type="button" data-kind="scorecard">Score card</button>
                         <button type="button" data-kind="winner">Winner</button>
+                        <button type="button" data-kind="player1">Player name</button>
+                        <button type="button" data-kind="commentator">Commentator</button>
                     </div>
                     <button type="button" class="btn secondary small" id="play-in">▶ Play in</button>
                     <button type="button" class="btn secondary small" id="play-out">Play out</button>
@@ -267,7 +269,7 @@ function renderLinks(court){
     const c = encodeURIComponent(court), o = location.origin;
     el.innerHTML = `
         <div>All graphics for this court (bug, lower third, bumper, score card, winner): <code>${o}/caspar/court/?court=${c}</code></div>
-        <div>Show / hide: <code>${o}/api/v1/graphics/${c}/bumper/show</code> &middot; <code>scorecard</code> &middot; <code>winner</code> (and <code>/hide</code>)</div>
+        <div>Show / hide: <code>${o}/api/v1/graphics/${c}/bumper/show</code> &middot; <code>scorecard</code> &middot; <code>winner</code> &middot; <code>player1</code> &middot; <code>player2</code> &middot; <code>commentator</code> (and <code>/hide</code>)</div>
         <div>One graphic per CasparCG layer (play / stop): <code>${o}/caspar/gfx/?court=${c}&amp;graphic=bumper</code></div>`;
 }
 loadFrame();

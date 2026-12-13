@@ -118,6 +118,23 @@ body.debug-mode { background: #000; }
 #gfx-winner .right { display: flex; align-items: baseline; gap: 22px; padding: 0 32px 0 26px; min-width: 0; }
 #gfx-winner .score { color: var(--sub); font-size: calc(var(--name) * 0.55); font-weight: 500; white-space: nowrap; }
 
+/* ---------- Name lower thirds (player 1 / player 2 / commentator): logo | name over a sub line ----------
+   Lined up with the left edge of the other graphics; the logo pops on, the panel slides in from the
+   left behind it, then the name and sub line fade up (same timing as the other graphics) */
+.gfx.lt { left: calc((1920px - var(--w)) / 2); transform: none; width: auto; max-width: var(--w); }
+.gfx.lt .panel.left { width: 100%; top: 0; bottom: 0; }
+.gfx.lt .content { display: flex; align-items: center; gap: 28px; min-height: var(--h);
+    padding: calc(var(--bar) + 12px) 48px calc(var(--bar) + 12px) 28px; }
+.gfx.lt .lt-brand { flex: none; display: flex; align-items: center; }
+.gfx.lt .lt-brand[hidden] { display: none; }
+.gfx.lt .lt-text { display: flex; flex-direction: column; justify-content: center; gap: 4px; min-width: 0; }
+.gfx.lt .lt-line { display: flex; align-items: center; min-width: 0; }
+.gfx.lt .lt-line .flags { margin: 0 16px 0 0; }
+.gfx.lt .name { max-width: calc(var(--w) - var(--logo-h) * 3 - 120px); font-weight: 400; }
+.gfx.lt .name b { font-weight: 700; }
+.gfx.lt .sub { font-size: calc(var(--name) * 0.5); }
+.gfx.lt .sub:empty { display: none; }
+
 #debug-note { position: absolute; top: 12px; left: 12px; color: #0f0; font: 13px monospace; display: none; }
 body.debug-mode #debug-note { display: block; }
 body.preview #debug-note { display: none; }
@@ -161,6 +178,19 @@ body.preview #debug-note { display: none; }
         </div>
     </div>
 
+    {% for kind in ("player1", "player2", "commentator") %}
+    <div class="gfx lt" id="gfx-{{ kind }}">
+        <div class="panel left"><div class="bar"></div></div>
+        <div class="content">
+            <div class="lt-brand"><img class="logo" alt=""></div>
+            <div class="lt-text">
+                <div class="lt-line"><span class="flags txt" data-lt="flags"></span><span class="name txt fit" data-lt="name"></span></div>
+                <div class="sub txt" data-lt="sub"></div>
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+
     <div id="debug-note">match graphics: <span id="dbg"></span></div>
 </div>
 
@@ -171,12 +201,13 @@ body.preview #debug-note { display: none; }
 } | tojson }}</script>
 <script>
 const CFG = JSON.parse(document.getElementById('gfx-config').textContent);
-const KINDS = ['bumper', 'scorecard', 'winner'];
+const KINDS = ['bumper', 'scorecard', 'winner', 'player1', 'player2', 'commentator'];
 const EL = Object.fromEntries(KINDS.map(k => [k, document.getElementById('gfx-' + k)]));
 let style = CFG.style;
 let data = CFG.data || { current: null, next: null };
 const useSample = CFG.sample || Boolean(CFG.preview);
-const shown = { bumper: false, scorecard: false, winner: false };
+const shown = Object.fromEntries(KINDS.map(k => [k, false]));
+const SAMPLE_COMMENTATOR = { name: 'Jamie Morgan', role: 'Commentator' };
 
 // ---------- Style ----------
 function hexToRgba(hex, pct){
@@ -207,6 +238,7 @@ function applyStyle(s){
         img.style.display = CFG.logo ? '' : 'none';
         if (CFG.logo && img.getAttribute('src') !== CFG.logo) img.src = CFG.logo;
     });
+    document.querySelectorAll('.lt-brand').forEach(b => { b.hidden = !CFG.logo; });
     renderAll();
 }
 
@@ -276,6 +308,11 @@ function fit(el){
 // ---------- Data ----------
 const sampleMatch = CFG.sampleMatch;
 function matchFor(kind){
+    if (kind === 'commentator'){
+        const c = data.commentator || {};
+        if (String(c.name || '').trim()) return c;
+        return useSample ? SAMPLE_COMMENTATOR : null;
+    }
     const m = kind === 'bumper' ? (data.next || data.current) : data.current;
     if (m) return m;
     return useSample ? sampleMatch : null;
@@ -403,8 +440,39 @@ function renderWinner(){
     document.getElementById('w-score').textContent = style.winner_score ? scoreLine({ ...m, winner: side }) : '';
 }
 
+// Name lower thirds: one side of the current match (flags, first names + bold surnames, the
+// players' country from their bios, else the event), or the commentator typed in on /control
+function fillLowerThird(kind, { nameHTML, flags = '', sub = '' }){
+    const el = EL[kind];
+    el.querySelector('[data-lt="name"]').innerHTML = nameHTML;
+    el.querySelector('[data-lt="flags"]').innerHTML = flags;
+    el.querySelector('[data-lt="sub"]').textContent = sub;
+}
+function renderPlayerName(side){
+    const m = matchFor('player' + side);
+    if (!m) return;
+    const entries = sideEntries(m[`player${side}_full`] || m[`player${side}`], m[`player${side}_country`]);
+    ensurePlayers(entries);
+    const countries = [...new Set(entries.map(p => String((playerCache.get(p.key) || {}).country || '').trim()).filter(Boolean))];
+    fillLowerThird('player' + side, {
+        nameHTML: sideNameHTML(entries) || '&mdash;', flags: flagsHTML(entries),
+        sub: countries.length === 1 ? countries[0] : String(m.matchname || '').trim(),
+    });
+}
+function renderCommentator(){
+    const c = matchFor('commentator');
+    if (!c) return;
+    // "Jamie Morgan" -> "Jamie <b>Morgan</b>"; several names ("A & B") are left plain
+    const name = String(c.name || '').trim();
+    const words = name.split(' ');
+    const nameHTML = /[&,\/+]| and /i.test(name) || words.length < 2 ? esc(name)
+        : `${esc(words.slice(0, -1).join(' '))} <b>${esc(words[words.length - 1])}</b>`;
+    fillLowerThird('commentator', { nameHTML, sub: String(c.role || '').trim() });
+}
+
 function renderAll(){
     renderBumper(); renderScorecard(); renderWinner();
+    renderPlayerName(1); renderPlayerName(2); renderCommentator();
     document.querySelectorAll('.fit').forEach(fit);
     document.getElementById('dbg').textContent = `${CFG.court || CFG.matchid || 'sample'} | ${JSON.stringify(shown)}`;
 }
@@ -470,6 +538,13 @@ if (CFG.court || CFG.matchid){
     const socket = io(window.location.origin);
     socket.on('connect', () => socket.emit('subscribe', CFG.court ? { court: CFG.court } : { matchid: CFG.matchid }));
     socket.on('match_update', () => { clearTimeout(refreshTimer); refreshTimer = setTimeout(refresh, 300); });
+    // Commentator name typed in on /control: shown at once (also while it is on air)
+    socket.on('gfx_text', d => {
+        if (!d || String(d.court) !== CFG.court || !d.commentator) return;
+        data = { ...data, commentator: d.commentator };
+        renderAll();
+        if (wantedState && !CFG.preview && !CFG.autoplay) applyState(wantedState);
+    });
     socket.on('graphic_command', d => {
         if (!d || String(d.court) !== CFG.court || CFG.preview) return;
         applyState(d.state || {});
